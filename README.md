@@ -4,7 +4,7 @@ A mobile-first cricket match centre for following a simulated game, predicting t
 
 ## Current scope
 
-The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. Match simulation is planned for Part 4.
+The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. The looping demo is live on the REST API. WebSocket delivery is the next part.
 
 ## Local setup
 
@@ -92,7 +92,7 @@ After pulling these changes into an existing checkout, stop any old API process,
 | `POST /api/auth/login` | JSON with `email`, `password` | 200 with a fresh `{token, user}` |
 | `GET /api/auth/me` | Bearer token | 200 with `{user}` |
 | `POST /api/auth/logout` | Bearer token | 204, revoking that session only |
-| `POST /api/matches/:id/simulate` | Bearer token and admin role | Access checks only. Admins reach a 501 response until Part 4. |
+| `POST /api/matches/:id/simulate` | Bearer token and admin role | 200 with the generated delivery. The caller cannot select its outcome. |
 
 Use `Content-Type: application/json`. Names are trimmed and limited to 1–80 characters. Emails are trimmed and lowercased. Passwords accept 8–128 characters and retain whitespace. The API returns only the user's ID, email, name and role.
 
@@ -131,6 +131,47 @@ await (async () => {
 
 There is no public route to grant admin privileges. For a local walkthrough, a database operator can promote a verified test account by its ID using `UPDATE users SET role = 'admin' WHERE id = '<verified-user-uuid>';` in psql. Set the role back to `fan` afterwards. No default admin credentials are shipped.
 
+## Part 4 · Live cricket engine
+
+Run `npm run db:up`, `npm run db:deploy` and `npm run dev` from `backend/` after installing dependencies. With `DATABASE_URL` configured, the API process automatically plays a delivery roughly every two seconds. Use `SIMULATOR=off npm run dev` for a read-only timer configuration. Authorized manual simulation still works.
+
+### Read the demo
+
+```sh
+curl -s http://localhost:3000/api/matches
+curl -s 'http://localhost:3000/api/matches/demo/balls?since=0'
+```
+
+The first response is an array. Find the entry with `id` equal to `demo`. It contains a consistent snapshot of the latest game and its `lastSeq`. The `scorecards` array includes both sides' batting and bowling figures for each innings played so far. Before the first ball, the array is empty.
+
+For the second request, replace 0 with the last sequence you processed. The response is `{"balls":[...]}` in ascending sequence order, strictly after that cursor. An up-to-date cursor gives an empty array. Invalid cursors return 400 and an unknown match returns 404. Omitting the cursor reads the full feed, which grows for the lifetime of the demo. Use incremental requests for normal operation.
+
+A ball contains its match, game and innings identifiers, the participants before the delivery, outcome, team totals after it and a timestamp. A one-based `over` and `ball` describe the delivery slot. The string `overs` describes completed overs and legal balls. For example, after a wide at slot (1, 6), the score still reads 0.5 overs. Only `seq` advances on every delivery. A wicket can also end an innings with fewer than six balls in its final over.
+
+### 4A · Relationships and storage
+
+```text
+Match (demo) → Game 1, Game 2, ...
+                 └─ Innings 1 and 2
+                      └─ Ball (match ID, sequence)
+Team → 11 Players ← striker, non-striker and bowler on each Ball
+```
+
+The third migration seeds India and Australia with fictional lineups. Games alternate who bats first. An innings references its game by match ID and game number. The primary key on balls supports ordered replay across innings and games. A separate index locates an innings within a game.
+
+### 4B–4E · Generation, scoring and results
+
+- `src/cricket/delivery.ts` uses illustrative weights per 100 draws. A deterministic random source lets tests cover every interval.
+- `src/cricket/innings.ts` applies each outcome. The six legal balls in an over may be interspersed with wides and no-balls. Each extra costs one run. A no-ball can include runs off the bat and grants a free hit, carried across a wide. The demo models bowled wickets only. A wicket draw on a free hit becomes a dot. Byes, run-outs, rain rules and super overs are outside this model.
+- Batters switch on odd runs off the bat and at the end of an over. This demo counts balls faced excluding wides, and balls bowled excluding both wides and no-balls. Five bowlers rotate in order. The run rate uses six times the score divided by legal deliveries, rounded to two decimals. Before the first legal ball the displayed rate is zero.
+- The first innings ends at 120 legal balls or ten wickets. The chase also ends as soon as the batting side reaches the first total plus one. The last delivery leaves the game in `inningsBreak` or `finished` until the next tick. A finished game with a null `winnerId` is tied.
+
+### 4F–4G · Timer, manual deliveries and recovery
+
+`src/cricket/matches.ts` handles the timer and the admin endpoint in one transaction. A conditional PostgreSQL update reserves the next sequence and sets the next deadline. A competing timer waits for that row and rechecks the deadline. If any write fails, the counter rolls back with the delivery. An admin can request an extra delivery immediately with `POST /api/matches/demo/simulate` and an admin Bearer token.
+
+Only the latest game is needed to reconstruct live stats. Replaying its stored outcomes avoids a second mutable scoreboard and recovers strike and free hits after a process restart. This trades CPU and database reads for a simpler recovery model. Every event also stores the cumulative score so historical replay can return it directly. The demo resumes on startup without inventing balls for time spent offline.
+
 ## Tests and builds
 
 ```sh
@@ -138,7 +179,7 @@ npm test
 npm run test:db
 ```
 
-The first suite builds and tests HTTP behavior without requiring a database. The second requires a migrated development database. It tests readiness, duplicate registration, login, session isolation, expiration and role changes. The constraint test rolls back. HTTP tests use temporary accounts with randomized addresses and delete them after testing. Run these tests only on a development database.
+The first suite builds and tests HTTP behavior without requiring a database. The second requires a migrated development database. It tests readiness, duplicate registration, login, session isolation, expiration and role changes. The constraint test rolls back. HTTP tests use temporary accounts and isolated one-over matches and delete them after testing. The engine suite covers weighted draws, overs and completions. Database tests exercise competing timers, failed transactions, game boundaries and ordered replay. Run these tests only on a development database.
 
 Development runs TypeScript directly with Node's file watcher. Use `npm run build` for strict type checking and compilation to `dist/`, then `npm start` to run the compiled server.
 

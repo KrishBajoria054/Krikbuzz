@@ -1,6 +1,6 @@
 import express, { type ErrorRequestHandler } from "express";
 import { auth } from "./auth/routes.ts";
-import { authenticate, requireAdmin } from "./auth/sessions.ts";
+import { matches } from "./cricket/routes.ts";
 import { getDatabase } from "./db.ts";
 
 export const app = express();
@@ -22,10 +22,7 @@ app.get("/api/ready", async (_request, response) => {
 
 app.use("/api/auth", auth);
 
-// The simulator belongs to Part 4. Enforce its access policy from day one.
-app.post("/api/matches/:id/simulate", authenticate, requireAdmin, (_req, res) => {
-  res.status(501).json({ error: "Simulator not implemented yet" });
-});
+app.use("/api/matches", matches);
 
 const handleError: ErrorRequestHandler = (error, _req, res, next) => {
   if (res.headersSent) return next(error);

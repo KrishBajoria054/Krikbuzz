@@ -1,0 +1,141 @@
+import { getDatabase } from "../db.ts";
+import type { Ball, Prisma } from "../generated/prisma/client.ts";
+import { generate, runsFor } from "./delivery.ts";
+import { InningsState, overs, perOver, result } from "./innings.ts";
+
+type Tx = Prisma.TransactionClient;
+
+const team = { include: { players: { orderBy: { position: "asc" } } } } as const;
+
+async function load(tx: Tx, id: string) {
+  const match = await tx.match.findUniqueOrThrow({
+    where: { id }, include: { home: team, away: team },
+  });
+  // Limit reconstruction to the latest game, regardless of feed age.
+  const game = await tx.game.findFirst({
+    where: { matchId: id }, orderBy: { number: "desc" },
+    include: { innings: { orderBy: { number: "asc" }, include: {
+      balls: { orderBy: { seq: "asc" }, select: { batRuns: true, isWicket: true, extra: true } },
+    } } },
+  });
+  return { match, game };
+}
+
+type Loaded = Awaited<ReturnType<typeof load>>;
+type Match = Loaded["match"];
+type Period = NonNullable<Loaded["game"]>["innings"][number];
+
+function restore(match: Match, period: Period) {
+  const [batting, fielding] = period.battingId === match.homeId
+    ? [match.home, match.away] : [match.away, match.home];
+  const state = new InningsState(batting.players, fielding.players, match.overs, period.target);
+  for (const ball of period.balls) state.play(ball);
+  return state;
+}
+
+function card({ match, game }: Loaded) {
+  const scorecards = game?.innings.map(period => ({
+    innings: period.number, battingId: period.battingId, ...restore(match, period).scorecard(),
+  })) ?? [];
+  const live = scorecards.at(-1);
+  return {
+    id: match.id, lastSeq: match.lastSeq, gameNumber: game?.number ?? 1,
+    teams: [match.home, match.away].map(({ id, name }) => ({ id, name })),
+    oversLimit: match.overs, innings: live?.innings ?? 1, battingId: live?.battingId ?? match.homeId,
+    runs: live?.runs ?? 0, wickets: live?.wickets ?? 0, overs: live?.overs ?? "0.0",
+    runRate: live?.runRate ?? 0, target: live?.target ?? null, scorecards,
+    status: game?.endedAt ? "finished" : live?.complete ? "inningsBreak" : "live",
+    winnerId: game?.winnerId ?? null,
+  };
+}
+
+export function listMatches() {
+  return getDatabase().$transaction(async tx => {
+    const ids = await tx.match.findMany({ select: { id: true }, orderBy: { id: "asc" } });
+    const matches = [];
+    for (const { id } of ids) matches.push(card(await load(tx, id)));
+    return matches;
+  }, { isolationLevel: "RepeatableRead" });
+}
+
+function present(ball: Ball, names: Map<string, string>) {
+  return {
+    ...ball, type: "ball" as const, runs: runsFor(ball), isLegal: ball.extra === "none",
+    batsman: names.get(ball.strikerId), nonStriker: names.get(ball.nonStrikerId),
+    bowler: names.get(ball.bowlerId), overs: overs(ball.legalBalls),
+    runRate: perOver(ball.totalRuns, ball.legalBalls),
+  };
+}
+
+function playerNames(match: Match) {
+  return new Map([...match.home.players, ...match.away.players].map(p => [p.id, p.name]));
+}
+
+export async function ballsSince(matchId: string, since: number) {
+  const db = getDatabase();
+  const match = await db.match.findUnique({
+    where: { id: matchId }, include: { home: team, away: team },
+  });
+  if (!match) return null;
+  const names = playerNames(match);
+  const balls = await db.ball.findMany({
+    where: { matchId, seq: { gt: since } }, orderBy: { seq: "asc" },
+  });
+  return balls.map(ball => present(ball, names));
+}
+
+async function currentPeriod(tx: Tx, { match, game }: Loaded): Promise<Period> {
+  const matchId = match.id;
+  const previous = game?.innings.at(-1);
+  if (previous && !previous.endedAt) return previous;
+  const chase = previous?.number === 1;
+  const gameNumber = chase ? previous.gameNumber : (game?.number ?? 0) + 1;
+  if (!chase) {
+    await tx.game.create({ data: { matchId, number: gameNumber } });
+  }
+  const first = gameNumber % 2 === 1 ? match.homeId : match.awayId;
+  const second = first === match.homeId ? match.awayId : match.homeId;
+  const period = await tx.innings.create({ data: {
+    matchId, gameNumber, number: chase ? 2 : 1, battingId: chase ? second : first,
+    target: chase ? restore(match, previous).runs + 1 : null,
+  } });
+  return { ...period, balls: [] };
+}
+
+// The first update locks the feed row until commit. A failed delivery also rolls
+// back the cursor. Competing timers recheck the deadline after acquiring the lock.
+export async function advance(matchId: string, mode: "timer" | "admin", random = Math.random) {
+  return getDatabase().$transaction(async tx => {
+    const claimed = await tx.$executeRaw`
+      UPDATE matches SET last_seq = last_seq + 1,
+        next_ball_at = clock_timestamp() + interval '2 seconds'
+      WHERE id = ${matchId} AND (${mode === "admin"} OR next_ball_at <= clock_timestamp())
+    `;
+    if (!claimed) return null;
+
+    const loaded = await load(tx, matchId);
+    const { match } = loaded;
+    const period = await currentPeriod(tx, loaded);
+    const state = restore(match, period);
+    const { gameNumber, number } = period;
+    const scored = state.play(generate(state.freeHit, random));
+    const ball = await tx.ball.create({ data: {
+      matchId, seq: match.lastSeq, gameNumber, innings: number, ...scored,
+    } });
+    if (state.complete) {
+      const endedAt = ball.createdAt;
+      await tx.innings.update({
+        where: { matchId_gameNumber_number: { matchId, gameNumber, number } },
+        data: { endedAt },
+      });
+      if (number === 2) {
+        const first = period.battingId === match.homeId ? match.awayId : match.homeId;
+        await tx.game.update({
+          where: { matchId_number: { matchId, number: gameNumber } },
+          data: { endedAt, winnerId: result(state, first, period.battingId) },
+        });
+      }
+    }
+    return present(ball, playerNames(match));
+  });
+}

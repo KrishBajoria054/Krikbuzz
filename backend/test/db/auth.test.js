@@ -1,3 +1,4 @@
+import { testMatch } from "./match-fixture.js";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 import { after, test } from "node:test";
@@ -67,11 +68,13 @@ test("protected routes enforce the current database role and session expiry", as
   const signup = await api("/auth/signup", { method: "POST", body });
   assert.equal(signup.status, 201);
   const { token, user } = await signup.json();
-  const simulate = () => api("/matches/demo/simulate", { method: "POST", token });
+  const matchId = await testMatch(t);
+  const simulate = () => api(`/matches/${matchId}/simulate`, { method: "POST", token });
   assert.equal((await simulate()).status, 403);
   await db.user.update({ where: { id: user.id }, data: { role: "admin" } });
-  // Only an admin reaches the pending Part 4 handler.
-  assert.equal((await simulate()).status, 501);
+  const response = await simulate();
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).seq, 1);
   await db.user.update({ where: { id: user.id }, data: { role: "fan" } });
   assert.equal((await simulate()).status, 403);
 
