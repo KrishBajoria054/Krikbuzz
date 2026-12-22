@@ -4,7 +4,43 @@ A mobile-first cricket match centre for following a simulated game, predicting t
 
 ## Project status
 
-Repository setup is complete. The application is still in development.
+Part 1 adds a public health endpoint. Match simulation, accounts and the frontend are still planned.
+
+## Run the API locally
+
+Use Node.js 24 or newer and npm. From the repository root, run
+
+```sh
+cd backend
+npm ci
+npm run dev
+```
+
+Open <http://localhost:3000/api/health> or run this in a second terminal.
+
+```sh
+curl -i http://localhost:3000/api/health
+```
+
+Expect HTTP 200 and the following JSON.
+
+```json
+{ "status": "ok" }
+```
+
+This endpoint checks that the API can answer a request. It makes no database or AI calls, so it cannot tell you whether those services are available.
+
+Press Ctrl+C to stop the server. If port 3000 is busy, start it with `PORT=4000 npm run dev` and use port 4000 in the URL.
+
+## How the backend works
+
+- `backend/src/app.ts` registers the routes. Express calls the matching handler for each incoming request. The health handler sends JSON without requiring an account.
+- `backend/src/server.ts` validates the port and starts listening. Keeping startup separate lets tests import the routes without starting a server on port 3000.
+- `npm run dev` uses Node's built-in TypeScript support and restarts on edits. This is quick, but it skips type checking.
+- `npm run build` runs the TypeScript compiler in strict mode. It writes JavaScript into `dist/` and rewrites local `.ts` imports to `.js` for Node. Run `npm start` to serve that build.
+- `npm test` builds first, then runs `test/health.test.js` with Node's test runner. It sends a real HTTP request to a temporary local server and checks the status, content type and exact JSON object.
+
+Run all npm commands inside `backend/`. Commit `package-lock.json` so that `npm ci` installs the same dependency versions on other machines.
 
 ## Build plan
 
