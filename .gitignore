@@ -24,3 +24,6 @@ coverage/
 .DS_Store
 .idea/
 .vscode/
+
+# Prisma Client is generated from the schema
+/backend/src/generated/prisma/
