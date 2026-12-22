@@ -4,7 +4,7 @@ A mobile-first cricket match centre for following a simulated game, predicting t
 
 ## Current scope
 
-The Express API has a public health check and a PostgreSQL readiness check. The first migration creates the users table. Signup, login and role enforcement are planned for the next part.
+The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. Match simulation is planned for Part 4.
 
 ## Local setup
 
@@ -66,8 +66,8 @@ PostgreSQL stores users as rows. A future prediction will reference a user by ID
 | `id` | PostgreSQL generates a UUID. The primary key identifies a user even if their email changes. |
 | `email` | The unique index and PostgreSQL's `citext` extension reject case variants of an existing email. The migration account needs permission to enable this extension. |
 | `name` | Required display name. Different fans may share a name. |
-| `password_hash` | Required field for a password hash. The authentication layer will be responsible for hashing. |
-| `role` | PostgreSQL accepts `fan` or `admin` and defaults to `fan`. The API still needs to enforce who can choose a role. |
+| `password_hash` | Required field for a password hash. Signup hashes the password with Argon2id. |
+| `role` | PostgreSQL accepts `fan` or `admin` and defaults to `fan`. The signup handler ignores client-supplied roles. |
 | `created_at` | PostgreSQL records the creation time. |
 
 Inspect the actual table definition without reading account data.
@@ -82,6 +82,55 @@ The model in `prisma/schema.prisma` describes the desired structure. Each file i
 - After editing the schema locally, run `npm run db:migrate -- --name describe_the_change --create-only`, review the generated SQL, then run `npm run db:migrate`. Commit both the schema and migration. Make later changes in new migrations.
 - `prisma generate` builds TypeScript code from the model. It runs before development and builds and leaves the database untouched. Restart the dev server after editing the schema to regenerate the client.
 
+## Part 3 · Authentication and authorization
+
+After pulling these changes into an existing checkout, stop any old API process, run `npm ci`, `npm run db:up`, `npm run db:deploy` and `npm run dev` in `backend/`. Keep your existing `.env`.
+
+| Request | Required input | Success |
+| --- | --- | --- |
+| `POST /api/auth/signup` | JSON with `name`, `email`, `password` | 201 with `{token, user}` |
+| `POST /api/auth/login` | JSON with `email`, `password` | 200 with a fresh `{token, user}` |
+| `GET /api/auth/me` | Bearer token | 200 with `{user}` |
+| `POST /api/auth/logout` | Bearer token | 204, revoking that session only |
+| `POST /api/matches/:id/simulate` | Bearer token and admin role | Access checks only. Admins reach a 501 response until Part 4. |
+
+Use `Content-Type: application/json`. Names are trimmed and limited to 1–80 characters. Emails are trimmed and lowercased. Passwords accept 8–128 characters and retain whitespace. The API returns only the user's ID, email, name and role.
+
+### Try it locally
+
+Open <http://localhost:3000/api/health> and use that tab's developer console for this example. It creates one local fan with a randomly generated password. The password and token stay in the function scope.
+
+```js
+await (async () => {
+  const account = { email: crypto.randomUUID() + "@example.invalid", password: crypto.randomUUID() };
+  const post = (path, body) => fetch("/api/auth/" + path, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  });
+  const signup = await post("signup", { ...account, name: "Demo fan" });
+  if (!signup.ok) throw new Error("Signup failed with HTTP " + signup.status);
+  const { token } = await signup.json();
+  const headers = { Authorization: "Bearer " + token };
+  const me = () => fetch("/api/auth/me", { headers });
+  console.log(await (await me()).json()); // fan profile
+  console.log((await fetch("/api/auth/logout", { method: "POST", headers })).status); // 204
+  console.log((await me()).status); // 401
+  console.log((await post("login", account)).status); // 200
+})();
+```
+
+### How an authenticated request works
+
+1. Signup validates input with Zod. Argon2id hashes the password with a fresh salt, 19 MiB of memory, two iterations and one lane. Prisma creates the fan and first session in one transaction. A duplicate email returns 409.
+2. Login verifies the submitted password against the stored Argon2id string. Unknown emails and incorrect passwords both return 401 with the same message. Signup and login share a per-process limit of 60 attempts per IP per minute (429 on excess). Multi-instance deployments will need shared rate-limit storage and proxy configuration.
+3. Each successful signup or login returns a random 32-byte token encoded as base64url. The client sends `Authorization: Bearer <token>` on protected requests. Keep tokens private and use HTTPS outside local development.
+4. The sessions table stores a SHA-256 digest of the random token, a foreign key to the user and an absolute seven-day expiration. The digest is for looking up high-entropy tokens. Passwords use the slower Argon2id algorithm.
+5. The `authenticate` middleware loads the session with its current user, rejects invalid or expired sessions with 401 and passes the identity in `res.locals.auth`. The `requireAdmin` middleware returns 403 for fans. The database read costs an extra lookup per protected request but applies revocations and role changes immediately.
+6. Logout deletes the current session. Deleting a user cascades to all their sessions. Expired rows are rejected on access and can be pruned separately with `DELETE FROM sessions WHERE expires_at <= now();`. No automatic cleanup job runs yet.
+
+There is no public route to grant admin privileges. For a local walkthrough, a database operator can promote a verified test account by its ID using `UPDATE users SET role = 'admin' WHERE id = '<verified-user-uuid>';` in psql. Set the role back to `fan` afterwards. No default admin credentials are shipped.
+
 ## Tests and builds
 
 ```sh
@@ -89,7 +138,7 @@ npm test
 npm run test:db
 ```
 
-The first suite builds and tests HTTP behavior without requiring a database. The second requires a migrated development database. It tests readiness, the default fan role, case-insensitive lookup and duplicate rejection. Test writes run in a transaction that rolls back.
+The first suite builds and tests HTTP behavior without requiring a database. The second requires a migrated development database. It tests readiness, duplicate registration, login, session isolation, expiration and role changes. The constraint test rolls back. HTTP tests use temporary accounts with randomized addresses and delete them after testing. Run these tests only on a development database.
 
 Development runs TypeScript directly with Node's file watcher. Use `npm run build` for strict type checking and compilation to `dist/`, then `npm start` to run the compiled server.
 
