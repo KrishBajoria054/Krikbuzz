@@ -38,3 +38,106 @@ model Session {
   @@index([expiresAt])
   @@map("sessions")
 }
+
+model Team {
+  id      String    @id
+  name    String
+  players Player[]
+  home    Match[]   @relation("Home")
+  away    Match[]   @relation("Away")
+  wins    Game[]
+  batting Innings[]
+
+  @@map("teams")
+}
+
+model Player {
+  id         String @id
+  name       String
+  teamId     String @map("team_id")
+  team       Team   @relation(fields: [teamId], references: [id])
+  position   Int
+  facing     Ball[] @relation("Striker")
+  supporting Ball[] @relation("NonStriker")
+  bowling    Ball[] @relation("Bowler")
+
+  @@unique([teamId, position])
+  @@map("players")
+}
+
+// One feed has a permanent cursor, even when the simulator starts another game.
+model Match {
+  id         String   @id
+  homeId     String   @map("home_id")
+  awayId     String   @map("away_id")
+  home       Team     @relation("Home", fields: [homeId], references: [id])
+  away       Team     @relation("Away", fields: [awayId], references: [id])
+  overs      Int      @default(20)
+  lastSeq    Int      @default(0) @map("last_seq")
+  nextBallAt DateTime @default(now()) @map("next_ball_at") @db.Timestamptz(3)
+  games      Game[]
+
+  @@map("matches")
+}
+
+model Game {
+  matchId   String    @map("match_id")
+  match     Match     @relation(fields: [matchId], references: [id])
+  number    Int
+  startedAt DateTime  @default(now()) @map("started_at") @db.Timestamptz(3)
+  endedAt   DateTime? @map("ended_at") @db.Timestamptz(3)
+  winnerId  String?   @map("winner_id")
+  winner    Team?     @relation(fields: [winnerId], references: [id])
+  innings   Innings[]
+
+  @@id([matchId, number])
+  @@map("games")
+}
+
+model Innings {
+  matchId    String    @map("match_id")
+  gameNumber Int       @map("game_number")
+  game       Game      @relation(fields: [matchId, gameNumber], references: [matchId, number])
+  number     Int
+  battingId  String    @map("batting_id")
+  batting    Team      @relation(fields: [battingId], references: [id])
+  target     Int?
+  endedAt    DateTime? @map("ended_at") @db.Timestamptz(3)
+  balls      Ball[]
+
+  @@id([matchId, gameNumber, number])
+  @@map("innings")
+}
+
+enum Extra {
+  none
+  wide
+  noBall
+}
+
+model Ball {
+  matchId      String   @map("match_id")
+  seq          Int
+  gameNumber   Int      @map("game_number")
+  innings      Int
+  period       Innings  @relation(fields: [matchId, gameNumber, innings], references: [matchId, gameNumber, number])
+  over         Int
+  ball         Int
+  strikerId    String   @map("striker_id")
+  nonStrikerId String   @map("non_striker_id")
+  bowlerId     String   @map("bowler_id")
+  striker      Player   @relation("Striker", fields: [strikerId], references: [id])
+  nonStriker   Player   @relation("NonStriker", fields: [nonStrikerId], references: [id])
+  bowler       Player   @relation("Bowler", fields: [bowlerId], references: [id])
+  batRuns      Int      @map("bat_runs")
+  extra        Extra    @default(none)
+  isWicket     Boolean  @default(false) @map("is_wicket")
+  totalRuns    Int      @map("total_runs")
+  totalWickets Int      @map("total_wickets")
+  legalBalls   Int      @map("legal_balls")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  @@id([matchId, seq])
+  @@index([matchId, gameNumber, innings, seq])
+  @@map("balls")
+}
