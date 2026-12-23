@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { nextPrediction } from "../predictions/window.ts";
 import { getDatabase } from "../db.ts";
 import type { Ball, Prisma } from "../generated/prisma/client.ts";
 import { generate, runsFor } from "./delivery.ts";
@@ -16,7 +17,7 @@ async function load(tx: Tx, id: string) {
   const game = await tx.game.findFirst({
     where: { matchId: id }, orderBy: { number: "desc" },
     include: { innings: { orderBy: { number: "asc" }, include: {
-      balls: { orderBy: { seq: "asc" }, select: { batRuns: true, isWicket: true, extra: true } },
+      balls: { orderBy: { seq: "asc" }, select: { over: true, batRuns: true, isWicket: true, extra: true } },
     } } },
   });
   return { match, game };
@@ -39,8 +40,13 @@ function card({ match, game }: Loaded) {
     innings: period.number, battingId: period.battingId, ...restore(match, period).scorecard(),
   })) ?? [];
   const live = scorecards.at(-1);
+  const last = game?.innings.at(-1)?.balls.at(-1);
+  const target = nextPrediction(match.overs, game && live && last ? {
+    gameNumber: game.number, innings: live.innings, over: last.over, complete: live.complete,
+  } : undefined);
   return {
     id: match.id, lastSeq: match.lastSeq, gameNumber: game?.number ?? 1,
+    nextPrediction: target,
     teams: [match.home, match.away].map(({ id, name }) => ({ id, name })),
     oversLimit: match.overs, innings: live?.innings ?? 1, battingId: live?.battingId ?? match.homeId,
     runs: live?.runs ?? 0, wickets: live?.wickets ?? 0, overs: live?.overs ?? "0.0",

@@ -1,3 +1,4 @@
+import { predictions } from "../predictions/routes.ts";
 import { parseSince } from "./cursor.ts";
 import { Router } from "express";
 import { authenticate, requireAdmin } from "../auth/sessions.ts";
@@ -8,6 +9,8 @@ matches.use((_req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
 });
+
+matches.use(predictions);
 
 matches.get("/", async (_req, res) => {
   res.json(await listMatches());
