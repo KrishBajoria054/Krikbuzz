@@ -4,7 +4,7 @@ A mobile-first cricket match centre for following a simulated game, predicting t
 
 ## Current scope
 
-The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. The looping demo is available through REST and a public WebSocket feed with ordered replay.
+The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. The looping demo supports REST and ordered WebSocket replay. Fans can predict the next over and follow the live leaderboard.
 
 ## Local setup
 
@@ -174,7 +174,7 @@ Only the latest game is needed to reconstruct live stats. Replaying its stored o
 
 ## Part 5 · WebSockets and reconnects
 
-The REST API and raw WebSocket server share one port. A browser opens the WebSocket using an HTTP Upgrade request. Use `ws://localhost:3000/ws?matchId=demo&since=45` locally or `wss://` behind HTTPS. The connection is public and read-only. Send predictions and chat through their own authenticated routes when available.
+The REST API and raw WebSocket server share one port. A browser opens the WebSocket using an HTTP Upgrade request. Use `ws://localhost:3000/ws?matchId=demo&since=45` locally or `wss://` behind HTTPS. The connection is public and read-only. Send predictions over authenticated HTTP.
 
 ### See a live ball
 
@@ -189,11 +189,12 @@ url.search = new URLSearchParams({ matchId: demo.id, since: demo.lastSeq });
 const feed = new WebSocket(url);
 feed.onmessage = event => {
   const ball = JSON.parse(event.data);
-  console.log(ball.seq, ball.batsman, ball.runs, ball.totalRuns, ball.totalWickets);
+  if (ball.type === "ball") console.log(ball.seq, ball.batsman, ball.runs, ball.totalRuns, ball.totalWickets);
+  if (ball.type === "leaderboard") console.table(ball.leaderboard);
 };
 ```
 
-Each text frame is one JSON object with the same fields as an entry in the REST balls array. For example, the relevant fields of one delivery could be `{"type":"ball","matchId":"demo","seq":46,"runs":4,"totalRuns":67}`. The server sends only deliveries with sequence numbers greater than the supplied cursor. The default cursor is zero, which replays the entire feed. A malformed cursor or missing match ID fails the upgrade with HTTP 400. An unknown match or attempted write closes the connection with code 1008.
+Each ball frame is one JSON object with the same fields as an entry in the REST balls array. For example, the relevant fields of one delivery could be `{"type":"ball","matchId":"demo","seq":46,"runs":4,"totalRuns":67}`. The server sends only deliveries with sequence numbers greater than the supplied cursor. The default cursor is zero, which replays the entire feed. A malformed cursor or missing match ID fails the upgrade with HTTP 400. An unknown match or attempted write closes the connection with code 1008.
 
 ### Reconnecting without missing a ball
 
@@ -225,6 +226,53 @@ The hub currently receives commits from one Node process. Additional replicas ne
 ### Reproduce the fan-out check
 
 Leave `npm run dev` running. In a second terminal in `backend/`, run `npm run test:live`. It opens 50 sockets to the same demo, asserts contiguous sequences for five new deliveries, checks every timestamp difference is under one second, then disconnects one fan for two deliveries and checks replay into the next live ball. The demo must be running. The test uses the database's creation timestamp and the receiving machine's clock. Synchronize clocks when testing a remote server with `npm run test:live -- https://your-host.example`.
+
+## Part 6 · Predictions and leaderboard
+
+From `backend/`, apply the fourth migration with `npm run db:deploy` and start `npm run dev`. Use `GET /api/matches` to read the demo's `nextPrediction`. This is the one open target. It contains the game number, innings (1 or 2) and one-based over (1–20). The first delivery of an over closes it, including a wide or no-ball. During the last over the next target moves to the chase or the next game.
+
+| Route | Access | Response |
+| --- | --- | --- |
+| `POST /api/matches/:id/predictions` | Bearer | 201 with `{prediction}` |
+| `GET /api/matches/:id/predictions` | Bearer | Your latest 40 picks, newest first, in `{predictions}` |
+| `GET /api/matches/:id/leaderboard` | Public | `{matchId, asOfSeq, leaderboard}` with all scored fans |
+
+### Make a pick
+
+Pass a current login token into this function from your app or a local test session. A sample body is `{"innings":1,"over":7,"bucket":"6-10"}`. Including the optional `gameNumber` from the scoreboard also protects against an old request arriving in a later game.
+
+```js
+async function predict(token, bucket) {
+  const matches = await (await fetch("/api/matches")).json();
+  const { nextPrediction } = matches.find(m => m.id === "demo");
+  const response = await fetch("/api/matches/demo/predictions", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ ...nextPrediction, bucket })
+  });
+  return { status: response.status, body: await response.json() };
+}
+```
+
+Malformed requests return 400, invalid sessions 401, unknown matches 404, and expired windows or duplicate picks 409. If the target changed, show the updated `nextPrediction` from the conflict response and let the fan choose again. The server derives identity from the session and selects the game itself.
+
+### How the server handles a race
+
+A transaction takes a shared row lock on the match. Other fans can take the same lock. The simulator has to update that row before writing a ball. If the pick goes first, it commits before the ball. If the delivery goes first, the fan reads the new sequence and cannot enter that over. A composite primary key on match, game, innings, over and user rejects a second pick even from two browser tabs. This approach trades a short wait at the over boundary for a single authoritative decision in PostgreSQL.
+
+### Points and live rankings
+
+| Actual over runs | Pick `0-5` | Pick `6-10` | Pick `11+` |
+| --- | ---: | ---: | ---: |
+| 0–5 | 10 | 3 | 0 |
+| 6–10 | 3 | 10 | 3 |
+| 11 or more | 0 | 3 | 10 |
+
+All runs count, including extras. The sixth legal ball settles the over. If an innings ends earlier, its partial final over scores the actual runs made. An over that never starts is void. Pending picks have a null `settledSeq`. Voids have a settlement sequence and null points. A scored miss has zero points.
+
+The closing ball and the scores commit together. Only unsettled rows are updated, so another attempt cannot add points twice. Rankings sum stored points across all games in the match feed. Equal totals share a rank (1, 1, 3), with a stable order by user ID. Pending and void picks are excluded.
+
+After a scoring change the socket sends a `leaderboard` frame with the top 50, keyed by `asOfSeq`. It follows the related ball and does not advance the replay cursor. Pass `onLeaderboard: rows => console.table(rows)` to the Part 5 client to load standings on connect and reconnect and receive subsequent snapshots. The public list includes rank, user ID, name, total points, scored prediction count and exact hits. For larger feeds, measuring aggregate query cost is the next step before introducing cached totals.
 
 ## Tests and builds
 

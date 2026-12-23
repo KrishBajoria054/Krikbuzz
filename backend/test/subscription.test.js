@@ -6,7 +6,7 @@ import { subscribe } from "../dist/live/subscription.js";
 function fakeSocket() {
   return {
     readyState: WebSocket.OPEN, bufferedAmount: 0, frames: [],
-    send(text) { this.frames.push(JSON.parse(text).seq); },
+    send(text) { const msg = JSON.parse(text); this.frames.push(msg.seq ?? msg.type); },
     close(code) { this.code = code; this.readyState = WebSocket.CLOSED; },
   };
 }
@@ -54,4 +54,18 @@ test("missing history closes the stream without skipping forward", async () => {
   await stream.replay();
   assert.equal(socket.code, 1011);
   assert.deepEqual(socket.frames, []);
+});
+
+test("leaderboard waits for the scoring ball and never moves the replay cursor", async () => {
+  const socket = fakeSocket();
+  const stream = subscribe(socket, "demo", 10, async () => [frame(11), frame(12)]);
+  const replay = stream.replay();
+  const board = seq => ({ seq, text: JSON.stringify({ type: "leaderboard", asOfSeq: seq }) });
+  stream.receiveBoard(board(12));
+  stream.receiveBoard(board(11));
+  assert.deepEqual(socket.frames, []);
+  await replay;
+  stream.receiveBoard(board(12));
+  stream.receive(frame(13));
+  assert.deepEqual(socket.frames, [11,12,"leaderboard",13]);
 });

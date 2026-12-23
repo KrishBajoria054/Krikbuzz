@@ -31,14 +31,38 @@ export function subscribe(socket: WebSocket, id: string, since: number, read: Re
   let through = since;
   let replaying = false;
 
-  function send(frame: Frame) {
-    if (socket.bufferedAmount + Buffer.byteLength(frame.text) > maxQueuedBytes) {
+  let pendingBoard: Frame | undefined;
+  let latestBoard = -1;
+
+  function write(text: string) {
+    if (socket.readyState !== WebSocket.OPEN) return false;
+    if (socket.bufferedAmount + Buffer.byteLength(text) > maxQueuedBytes) {
       socket.close(1013, "Reconnect from your last processed sequence");
       return false;
     }
-    socket.send(frame.text);
-    cursor = frame.seq;
+    socket.send(text);
     return true;
+  }
+
+  // Keep just the newest snapshot. It must follow the closing delivery, and
+  // never change the cursor that identifies the next ball to replay.
+  function receiveBoard(frame: Frame) {
+    if (frame.seq <= latestBoard) return;
+    latestBoard = frame.seq;
+    if (frame.seq > cursor) {
+      pendingBoard = frame;
+    } else {
+      write(frame.text);
+    }
+  }
+
+  function send(frame: Frame) {
+    if (!write(frame.text)) return false;
+    cursor = frame.seq;
+    if (!pendingBoard || pendingBoard.seq > cursor) return true;
+    const board = pendingBoard;
+    pendingBoard = undefined;
+    return write(board.text);
   }
 
   async function replay() {
@@ -86,5 +110,5 @@ export function subscribe(socket: WebSocket, id: string, since: number, read: Re
     else void replay(); // Recover a gap, even if commit callbacks ran out of order.
   }
 
-  return { receive, replay };
+  return { receive, receiveBoard, replay };
 }

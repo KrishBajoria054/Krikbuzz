@@ -1,4 +1,5 @@
 import { EventEmitter } from "node:events";
+import { settleOver } from "../predictions/scoring.ts";
 import { nextPrediction } from "../predictions/window.ts";
 import { getDatabase } from "../db.ts";
 import type { Ball, Prisma } from "../generated/prisma/client.ts";
@@ -75,7 +76,7 @@ function present(ball: Ball, names: Map<string, string>) {
 }
 
 export type Delivery = ReturnType<typeof present>;
-export const deliveries = new EventEmitter<{ ball: [Delivery] }>();
+export const deliveries = new EventEmitter<{ ball: [Delivery]; settled: [string] }>();
 
 function playerNames(match: Match) {
   return new Map([...match.home.players, ...match.away.players].map(p => [p.id, p.name]));
@@ -146,9 +147,12 @@ export async function advance(matchId: string, mode: "timer" | "admin", random =
         });
       }
     }
-    return present(ball, playerNames(match));
+    const settled = await settleOver(tx, ball, period.balls, state.complete);
+    return { delivery: present(ball, playerNames(match)), settled };
   });
   // Publishing inside the transaction could expose a ball that later rolls back.
-  if (committed) deliveries.emit("ball", committed);
-  return committed;
+  if (!committed) return null;
+  deliveries.emit("ball", committed.delivery);
+  if (committed.settled) deliveries.emit("settled", matchId);
+  return committed.delivery;
 }

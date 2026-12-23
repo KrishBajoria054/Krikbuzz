@@ -1,3 +1,4 @@
+import { leaderboard } from "./leaderboard.ts";
 import express from "express";
 import { z } from "zod";
 import { authenticate } from "../auth/sessions.ts";
@@ -72,4 +73,13 @@ predictions.get("/:id/predictions", authenticate, async (req, res) => {
     return;
   }
   res.json(match);
+});
+
+predictions.get("/:id/leaderboard", async (req, res) => {
+  const board = await leaderboard(req.params.id);
+  if (!board) {
+    res.status(404).json({ error: "Match not found" });
+    return;
+  }
+  res.json(board);
 });

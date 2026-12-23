@@ -1,12 +1,14 @@
 import type { Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { deliveries, type Delivery } from "../cricket/matches.ts";
+import { leaderboard } from "../predictions/leaderboard.ts";
 import { parseSince } from "../cricket/cursor.ts";
 import { createPageReader, subscribe } from "./subscription.ts";
 
 type Fan = {
   socket: WebSocket;
   receive: ReturnType<typeof subscribe>["receive"];
+  receiveBoard: ReturnType<typeof subscribe>["receiveBoard"];
   alive: boolean;
 };
 
@@ -21,7 +23,19 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     const frame = { seq: ball.seq, text: JSON.stringify(ball) };
     for (const fan of room) fan.receive(frame);
   }
+  function refreshLeaderboard(id: string) {
+    const room = rooms.get(id);
+    if (!room) return;
+    // Build one bounded snapshot per settlement, independent of the fan count.
+    void leaderboard(id, 50).then(board => {
+      if (!board) return;
+      const frame = { seq: board.asOfSeq, text: JSON.stringify({ type: "leaderboard", ...board }) };
+      for (const fan of room) fan.receiveBoard(frame);
+    }).catch(() => console.error("Leaderboard refresh failed"));
+  }
+
   deliveries.on("ball", broadcast);
+  deliveries.on("settled", refreshLeaderboard);
 
   server.on("upgrade", (req, socket, head) => {
     const url = URL.parse(req.url ?? "", "http://localhost");
@@ -38,8 +52,8 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     }
 
     wss.handleUpgrade(req, socket, head, ws => {
-      const { receive, replay } = subscribe(ws, id, since, readPage);
-      const fan: Fan = { socket: ws, receive, alive: true };
+      const { receive, receiveBoard, replay } = subscribe(ws, id, since, readPage);
+      const fan: Fan = { socket: ws, receive, receiveBoard, alive: true };
       const room = rooms.get(id) ?? new Set<Fan>();
       room.add(fan);
       rooms.set(id, room);
@@ -72,6 +86,7 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
   server.once("close", () => {
     clearInterval(heartbeat);
     deliveries.off("ball", broadcast);
+    deliveries.off("settled", refreshLeaderboard);
     wss.close();
   });
 }

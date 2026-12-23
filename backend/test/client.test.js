@@ -44,3 +44,36 @@ test("the client reconnects from the last applied ball after a drop and a gap", 
   assert.deepEqual(applied, [41,42,43]);
   assert.equal(states.filter(state => state === "reconnecting").length, 2);
 });
+
+test("browser applies the initial leaderboard and waits for live scores before changing ranks", {timeout: 5000}, async t => {
+  const { createServer } = await import("node:http");
+  const http = createServer((_req, res) => {
+    res.setHeader("Content-Type", "application/json");
+    res.end(JSON.stringify({ matchId: "demo", asOfSeq: 5, leaderboard: [] }));
+  });
+  const server = new WebSocketServer({ server: http });
+  http.listen(0, "127.0.0.1");
+  await once(http, "listening");
+  const events = [];
+  const done = Promise.withResolvers();
+  const stop = followMatch({
+    baseUrl: `http://127.0.0.1:${http.address().port}`,
+    matchId: "demo", since: 5,
+    onBall: ball => events.push(ball.seq),
+    onLeaderboard: rows => {
+      events.push(rows.length);
+      if (rows.length) return done.resolve();
+      const [socket] = server.clients;
+      socket.send(JSON.stringify({ type: "leaderboard", matchId: "demo", asOfSeq: 6, leaderboard: [{ points: 10 }] }));
+      socket.send(JSON.stringify({ type: "ball", matchId: "demo", seq: 6 }));
+    },
+  });
+  t.after(() => {
+    stop();
+    for (const socket of server.clients) socket.terminate();
+    server.close();
+    http.close();
+  });
+  await done.promise;
+  assert.deepEqual(events, [0,6,1]);
+});
