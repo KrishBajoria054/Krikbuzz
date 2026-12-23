@@ -1,3 +1,5 @@
+import { chatEvents } from "../chat/events.ts";
+import type { Message } from "../chat/store.ts";
 import type { Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { deliveries, type Delivery } from "../cricket/matches.ts";
@@ -9,6 +11,7 @@ type Fan = {
   socket: WebSocket;
   receive: ReturnType<typeof subscribe>["receive"];
   receiveBoard: ReturnType<typeof subscribe>["receiveBoard"];
+  receiveChat: ReturnType<typeof subscribe>["receiveChat"];
   alive: boolean;
 };
 
@@ -34,6 +37,14 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     }).catch(() => console.error("Leaderboard refresh failed"));
   }
 
+  function broadcastChat(message: Message) {
+    const room = rooms.get(message.matchId);
+    if (!room) return;
+    const text = JSON.stringify({ type: "chat", ...message });
+    for (const fan of room) fan.receiveChat(text);
+  }
+
+  chatEvents.on("message", broadcastChat);
   deliveries.on("ball", broadcast);
   deliveries.on("settled", refreshLeaderboard);
 
@@ -52,8 +63,8 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     }
 
     wss.handleUpgrade(req, socket, head, ws => {
-      const { receive, receiveBoard, replay } = subscribe(ws, id, since, readPage);
-      const fan: Fan = { socket: ws, receive, receiveBoard, alive: true };
+      const { receive, receiveBoard, receiveChat, replay } = subscribe(ws, id, since, readPage);
+      const fan: Fan = { socket: ws, receive, receiveBoard, receiveChat, alive: true };
       const room = rooms.get(id) ?? new Set<Fan>();
       room.add(fan);
       rooms.set(id, room);
@@ -85,6 +96,7 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
 
   server.once("close", () => {
     clearInterval(heartbeat);
+    chatEvents.off("message", broadcastChat);
     deliveries.off("ball", broadcast);
     deliveries.off("settled", refreshLeaderboard);
     wss.close();

@@ -1,6 +1,6 @@
 // Start with the lastSeq from the displayed scoreboard. onBall must apply its
 // update synchronously. A retry resumes after the last successfully applied ball.
-export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, onState = () => {} }) {
+export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, onChat, onState = () => {} }) {
   const url = new URL("/ws", baseUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("matchId", matchId);
@@ -25,11 +25,34 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
     }
   }
 
+  // A live frame can arrive before the initial history fetch resolves.
+  // Merge by message ID so the latest 50 stay ordered and free of duplicates.
+  const chat = new Map();
+  function showChat(messages) {
+    if (!onChat || stopped) return;
+    for (const message of messages) {
+      if (message.matchId === matchId) chat.set(message.id, message);
+    }
+    const sorted = [...chat.values()].sort((a,b) => a.id - b.id);
+    for (const old of sorted.slice(0, -50)) chat.delete(old.id);
+    onChat(sorted.slice(-50));
+  }
+
   function connect() {
     url.searchParams.set("since", String(cursor));
     socket = new WebSocket(url);
     socket.onopen = () => {
       onState("connected");
+      if (onChat) {
+        const path = "/api/matches/" + encodeURIComponent(matchId) + "/chat";
+        fetch(new URL(path, baseUrl))
+          .then(response => {
+            if (!response.ok) throw new Error("Chat unavailable");
+            return response.json();
+          })
+          .then(page => showChat(page.messages))
+          .catch(() => { if (!stopped) onState("chat-unavailable"); });
+      }
       if (onLeaderboard) {
         const path = "/api/matches/" + encodeURIComponent(matchId) + "/leaderboard";
         fetch(new URL(path, baseUrl))
@@ -45,6 +68,10 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
       if (stopped || socket.readyState !== WebSocket.OPEN) return;
       try {
         const ball = JSON.parse(event.data);
+        if (ball.type === "chat") {
+          showChat([ball]);
+          return;
+        }
         if (ball.type === "leaderboard") {
           showBoard(ball);
           return;

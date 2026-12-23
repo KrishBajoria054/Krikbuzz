@@ -4,7 +4,7 @@ A mobile-first cricket match centre for following a simulated game, predicting t
 
 ## Current scope
 
-The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. The looping demo supports REST and ordered WebSocket replay. Fans can predict the next over and follow the live leaderboard.
+The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. The looping demo supports REST and ordered WebSocket replay. Fans can predict the next over, follow the live leaderboard and join moderated match chat.
 
 ## Local setup
 
@@ -27,6 +27,7 @@ Run all remaining commands from `backend/`.
 npm run db:up
 npm run db:deploy
 npm run db:status
+npm run chat:setup
 npm run dev
 ```
 
@@ -174,7 +175,7 @@ Only the latest game is needed to reconstruct live stats. Replaying its stored o
 
 ## Part 5 · WebSockets and reconnects
 
-The REST API and raw WebSocket server share one port. A browser opens the WebSocket using an HTTP Upgrade request. Use `ws://localhost:3000/ws?matchId=demo&since=45` locally or `wss://` behind HTTPS. The connection is public and read-only. Send predictions over authenticated HTTP.
+The REST API and raw WebSocket server share one port. A browser opens the WebSocket using an HTTP Upgrade request. Use `ws://localhost:3000/ws?matchId=demo&since=45` locally or `wss://` behind HTTPS. The connection is public and read-only. Send predictions and chat over authenticated HTTP.
 
 ### See a live ball
 
@@ -191,6 +192,7 @@ feed.onmessage = event => {
   const ball = JSON.parse(event.data);
   if (ball.type === "ball") console.log(ball.seq, ball.batsman, ball.runs, ball.totalRuns, ball.totalWickets);
   if (ball.type === "leaderboard") console.table(ball.leaderboard);
+  if (ball.type === "chat") console.log(ball.user.name, ball.text);
 };
 ```
 
@@ -274,27 +276,66 @@ The closing ball and the scores commit together. Only unsettled rows are updated
 
 After a scoring change the socket sends a `leaderboard` frame with the top 50, keyed by `asOfSeq`. It follows the related ball and does not advance the replay cursor. Pass `onLeaderboard: rows => console.table(rows)` to the Part 5 client to load standings on connect and reconnect and receive subsequent snapshots. The public list includes rank, user ID, name, total points, scored prediction count and exact hits. For larger feeds, measuring aggregate query cost is the next step before introducing cached totals.
 
+## Part 7 · Fan chat
+
+Use the same match ID for HTTP and WebSocket requests. Reading is public. Posting uses the Bearer session from login. A chat room follows the match feed across looping games.
+
+| Request | Result |
+| --- | --- |
+| `GET /api/matches/demo/chat` | Latest 50 messages in chronological order and a nullable `nextBefore` |
+| `GET /api/matches/demo/chat?before=123` | Up to 50 messages with IDs below 123 |
+| `POST /api/matches/demo/chat` with `{"text":"What a catch!"}` | HTTP 201 with `{message}` after moderation and commit |
+
+With the Part 5 socket open, call this function from the same origin using a current login token.
+
+```js
+async function sendChat(token, text) {
+  const response = await fetch("/api/matches/demo/chat", {
+    method: "POST",
+    headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+    body: JSON.stringify({ text })
+  });
+  return { status: response.status, body: await response.json() };
+}
+```
+
+### Following one message
+
+1. The session identifies the author. The server accepts one trimmed line of up to 500 UTF-16 code units. Invalid input returns 400, missing or expired credentials 401 and an unknown match 404.
+2. PostgreSQL checks the fan's last five accepted messages across all sessions and matches. A sixth inside ten seconds returns 429 with a `Retry-After` header in seconds. This early check avoids spending model time on a full quota.
+3. Obvious abuse rules and the selected model screen the message outside the transaction. Blocked messages get 422. An unavailable model, invalid verdict or full moderation queue returns 503. Neither path stores or broadcasts the text.
+4. A short transaction locks the fan row and checks the rolling window again. If two tabs passed the first check with one slot left, only one can use it. A separate advisory lock orders inserts per match without locking the scoreboard row for updates. This serializes writes in a busy room. Rejected attempts consume no slots, so production deployments should also limit requests before model inference.
+5. After commit, the hub broadcasts `{type:"chat", id, matchId, user:{id,name}, text, createdAt}` to that match on this server. Each chat message has its own ID. The ball cursor stays unchanged. The browser helper accepts `onChat: messages => console.table(messages)`. It merges live frames with the latest 50 messages on connect and reconnect, orders by ID and removes duplicates. Fetch older pages separately. Render fan names and messages as plain text. History failures report `chat-unavailable` via `onState`.
+
+### Choosing a moderator
+
+**Local default.** Run `npm run chat:setup` once from `backend/` with curl installed. It downloads about 113 MiB of [quantized Toxic-BERT](https://huggingface.co/Xenova/toxic-bert) from a pinned revision, verifies SHA-256 digests and caches the files under the ignored `.models/` directory. Repeating the command verifies the cache. The first eligible post loads the classifier into memory. Chat text stays on the backend. A score of at least 0.5 on any toxicity label blocks a post. The classifier mainly understands English. Additional rules cover some common Hindi and Hinglish abuse. Sarcasm, spelling variations and heated cricket criticism can be misclassified. For example, “What a stupid shot” was flagged during local testing.
+
+**LLM option.** To use an OpenAI-compatible chat completions service, set `CHAT_MODERATOR=llm`, `CHAT_LLM_URL` (full endpoint), `CHAT_LLM_MODEL` and, if required, `CHAT_LLM_API_KEY` in `backend/.env`, then restart the API. This mode skips the local model download. The provider receives the moderation instructions and submitted text. Keep the key server-side. Remote requests require HTTPS, with HTTP allowed on loopback for local development. The model must respond with exactly `ALLOW` or `BLOCK`. Requests time out after five seconds. Both modes limit active checks to twelve per process. Score delivery has no dependency on a moderation verdict.
+
 ## Tests and builds
 
 ```sh
 npm test
 npm run test:db
+npm run test:moderation
 ```
 
-The first suite builds and tests HTTP behavior without requiring a database. The second requires a migrated development database. It tests readiness, duplicate registration, login, session isolation, expiration and role changes. The constraint test rolls back. HTTP tests use temporary accounts and isolated one-over matches and delete them after testing. The engine suite covers weighted draws, overs and completions. Database tests exercise competing timers, failed transactions, game boundaries and ordered replay. Run these tests only on a development database.
+The first suite builds and tests HTTP behavior without requiring a database. The second requires a migrated development database. It tests readiness, duplicate registration, login, session isolation, expiration and role changes. The constraint test rolls back. HTTP tests use temporary accounts and isolated one-over matches and delete them after testing. The engine suite covers weighted draws, overs and completions. Database tests exercise competing timers, failed transactions, game boundaries and ordered replay. Run database tests only on a development database. The chat integration test uses a local mock of the chat completions endpoint to exercise rejection, outages, rate limits and room isolation. The third suite runs the actual local model after `npm run chat:setup`. No hosted API key is needed for tests.
 
 Development runs TypeScript directly with Node's file watcher. Use `npm run build` for strict type checking and compilation to `dist/`, then `npm start` to run the compiled server.
 
 ## Build plan
 
 1. Set up the API, health check and automated tests.
-2. Store users and enforce fan and admin permissions.
-3. Simulate the looping `demo` match and persist each delivery with a sequence number.
-4. Stream balls over WebSockets, replay missed deliveries and test with 50 clients.
-5. Build the live scorecard and commentary feed.
+2. Set up PostgreSQL and Prisma migrations.
+3. Authenticate fans and enforce fan and admin permissions.
+4. Simulate the looping `demo` match and persist each delivery with a sequence number.
+5. Stream balls over WebSockets, replay missed deliveries and test with 50 clients.
 6. Lock predictions at the first delivery of each over and update the leaderboard.
-7. Add rate-limited fan chat, moderation and match questions backed by stored statistics.
-8. Test deployment, offline access, voice questions and wicket alerts.
+7. Add rate-limited fan chat and moderation.
+8. Generate ball commentary and answer match questions using stored statistics.
+9. Complete the mobile match centre and test deployment, offline access, voice questions and wicket alerts.
 
 ## Development
 

@@ -110,5 +110,5 @@ export function subscribe(socket: WebSocket, id: string, since: number, read: Re
     else void replay(); // Recover a gap, even if commit callbacks ran out of order.
   }
 
-  return { receive, receiveBoard, replay };
+  return { receive, receiveBoard, receiveChat: write, replay };
 }

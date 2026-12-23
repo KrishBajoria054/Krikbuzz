@@ -77,3 +77,47 @@ test("browser applies the initial leaderboard and waits for live scores before c
   await done.promise;
   assert.deepEqual(events, [0,6,1]);
 });
+
+test("chat merges late history, de-duplicates frames and refreshes after reconnect",
+  { timeout: 5000 }, async t => {
+    const { createServer } = await import("node:http");
+    const message = id => ({ matchId: "demo", id, text: "Shot " + id });
+    const liveReceived = Promise.withResolvers();
+    let requests = 0;
+    const http = createServer(async (req, res) => {
+      requests++;
+      await liveReceived.promise;
+      const messages = requests === 1 ? [message(1), message(2)] :
+        Array.from({length: 50}, (_, i) => message(i + 3));
+      res.end(JSON.stringify({ messages }));
+    });
+    const server = new WebSocketServer({ server: http });
+    const cursors = [];
+    server.on("connection", (socket, req) => {
+      cursors.push(new URL(req.url, "http://localhost").searchParams.get("since"));
+      if (cursors.length === 1) socket.send(JSON.stringify({ type: "chat", ...message(2) }));
+    });
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    const done = Promise.withResolvers();
+    const pages = [];
+    const stop = followMatch({
+      baseUrl: "http://127.0.0.1:" + http.address().port,
+      matchId: "demo", since: 42, onBall: () => {},
+      onChat: messages => {
+        pages.push(messages.map(m => m.id));
+        if (pages.length === 1) liveReceived.resolve();
+        if (pages.length === 2) [...server.clients][0].close(1012);
+        if (pages.length === 3) done.resolve();
+      },
+    });
+    t.after(() => {
+      stop();
+      for (const socket of server.clients) socket.terminate();
+      server.close();
+      http.close();
+    });
+    await done.promise;
+    assert.deepEqual(cursors, ["42", "42"]);
+    assert.deepEqual(pages, [[2], [1,2], Array.from({ length: 50 }, (_, i) => i + 3)]);
+  });

@@ -27,3 +27,6 @@ coverage/
 
 # Prisma Client is generated from the schema
 /backend/src/generated/prisma/
+
+# Locally cached chat classifier
+/backend/.models/
