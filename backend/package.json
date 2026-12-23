@@ -15,7 +15,8 @@
     "db:deploy": "prisma migrate deploy",
     "db:status": "prisma migrate status",
     "db:migrate": "prisma migrate dev",
-    "test:db": "npm run build && node --test test/db/*.test.js"
+    "test:db": "npm run build && node --test test/db/*.test.js",
+    "test:live": "node scripts/check-live.mjs"
   },
   "dependencies": {
     "@prisma/adapter-pg": "^7.10.1",

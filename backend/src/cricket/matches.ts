@@ -75,7 +75,7 @@ function playerNames(match: Match) {
   return new Map([...match.home.players, ...match.away.players].map(p => [p.id, p.name]));
 }
 
-export async function ballsSince(matchId: string, since: number) {
+export async function ballsSince(matchId: string, since: number, take?: number) {
   const db = getDatabase();
   const match = await db.match.findUnique({
     where: { id: matchId }, include: { home: team, away: team },
@@ -83,7 +83,7 @@ export async function ballsSince(matchId: string, since: number) {
   if (!match) return null;
   const names = playerNames(match);
   const balls = await db.ball.findMany({
-    where: { matchId, seq: { gt: since } }, orderBy: { seq: "asc" },
+    where: { matchId, seq: { gt: since } }, orderBy: { seq: "asc" }, take,
   });
   return balls.map(ball => present(ball, names));
 }

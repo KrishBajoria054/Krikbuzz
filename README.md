@@ -4,7 +4,7 @@ A mobile-first cricket match centre for following a simulated game, predicting t
 
 ## Current scope
 
-The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. The looping demo is live on the REST API. WebSocket delivery is the next part.
+The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. The looping demo is available through REST and a public WebSocket feed with ordered replay.
 
 ## Local setup
 
@@ -171,6 +171,60 @@ The third migration seeds India and Australia with fictional lineups. Games alte
 `src/cricket/matches.ts` handles the timer and the admin endpoint in one transaction. A conditional PostgreSQL update reserves the next sequence and sets the next deadline. A competing timer waits for that row and rechecks the deadline. If any write fails, the counter rolls back with the delivery. An admin can request an extra delivery immediately with `POST /api/matches/demo/simulate` and an admin Bearer token.
 
 Only the latest game is needed to reconstruct live stats. Replaying its stored outcomes avoids a second mutable scoreboard and recovers strike and free hits after a process restart. This trades CPU and database reads for a simpler recovery model. Every event also stores the cumulative score so historical replay can return it directly. The demo resumes on startup without inventing balls for time spent offline.
+
+## Part 5 · WebSockets and reconnects
+
+The REST API and raw WebSocket server share one port. A browser opens the WebSocket using an HTTP Upgrade request. Use `ws://localhost:3000/ws?matchId=demo&since=45` locally or `wss://` behind HTTPS. The connection is public and read-only. Send predictions and chat through their own authenticated routes when available.
+
+### See a live ball
+
+Open <http://localhost:3000/api/health> and run this in that tab’s console. The example starts from the current score and prints each subsequent delivery. Run `feed.close()` to stop.
+
+```js
+const matches = await (await fetch("/api/matches")).json();
+const demo = matches.find(match => match.id === "demo");
+const url = new URL("/ws", location.href);
+url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+url.search = new URLSearchParams({ matchId: demo.id, since: demo.lastSeq });
+const feed = new WebSocket(url);
+feed.onmessage = event => {
+  const ball = JSON.parse(event.data);
+  console.log(ball.seq, ball.batsman, ball.runs, ball.totalRuns, ball.totalWickets);
+};
+```
+
+Each text frame is one JSON object with the same fields as an entry in the REST balls array. For example, the relevant fields of one delivery could be `{"type":"ball","matchId":"demo","seq":46,"runs":4,"totalRuns":67}`. The server sends only deliveries with sequence numbers greater than the supplied cursor. The default cursor is zero, which replays the entire feed. A malformed cursor or missing match ID fails the upgrade with HTTP 400. An unknown match or attempted write closes the connection with code 1008.
+
+### Reconnecting without missing a ball
+
+1. Start with the scoreboard and its matching `lastSeq`. The browser helper in `frontend/src/live.mjs` takes an HTTP(S) base URL, match ID, cursor and synchronous `onBall` callback. It returns a function to stop the connection.
+2. `src/live/hub.ts` joins the match before querying PostgreSQL. The hub serializes a live delivery once, after its transaction commits, and sends it only to subscribers of that match.
+3. `src/live/subscription.ts` reads 128 ordered deliveries at a time. While a page is loading, live events raise a number representing the highest committed sequence observed. The subscriber reads through that number before returning to direct delivery. Fans requesting identical pages in the same event-loop turn share the query.
+4. For example, after processing 45 the client disconnects. When it returns, 46–50 are stored. If 51 commits during the read, the subscriber finishes through 51, ignores duplicates and can then send 52 directly. The client advances its cursor only after applying each update. Across a page reload, get a new snapshot or restore the cursor and matching score together.
+5. The helper retries transient disconnects with exponential backoff and jitter. A sequence gap triggers a reconnect from the last successful update. A policy rejection ends retries.
+
+```js
+import { followMatch } from "./live.mjs";
+
+const stop = followMatch({
+  baseUrl: "http://localhost:3000",
+  matchId: "demo",
+  since: demo.lastSeq,
+  onBall: ball => console.log(ball),
+  onState: state => console.log(state)
+});
+// Call stop() when the view unmounts.
+```
+
+### Connection limits and scaling
+
+The server pings every 30 seconds and terminates connections that fail to answer by the next check. WebSocket clients normally reply to pings automatically. Replay pauses if queued data exceeds 256 KiB. Five seconds of stalled replay or an attempted write past 512 KiB triggers a 1013 close so the fan can resume later. Ordered replay depends on retaining the history in PostgreSQL.
+
+The hub currently receives commits from one Node process. Additional replicas need a shared event source such as Redis Pub/Sub and gap recovery from PostgreSQL. At 100,000 fans, measure socket memory, outbound bandwidth and the time to enqueue one broadcast. Simultaneous reconnects can also exhaust the database pool. A local 50-client run cannot establish production capacity.
+
+### Reproduce the fan-out check
+
+Leave `npm run dev` running. In a second terminal in `backend/`, run `npm run test:live`. It opens 50 sockets to the same demo, asserts contiguous sequences for five new deliveries, checks every timestamp difference is under one second, then disconnects one fan for two deliveries and checks replay into the next live ball. The demo must be running. The test uses the database's creation timestamp and the receiving machine's clock. Synchronize clocks when testing a remote server with `npm run test:live -- https://your-host.example`.
 
 ## Tests and builds
 

@@ -65,3 +65,27 @@ test("heartbeat disconnects a silent client while a responsive fan stays connect
   await once(silent.ws, "close", { signal: AbortSignal.timeout(3000) });
   assert.equal(active.ws.readyState, WebSocket.OPEN);
 });
+
+test("a reconnecting fan gets missed balls across a game boundary before live ones", { timeout: 10000 }, async t => {
+  const id = await testMatch(t);
+  const open = await start(t);
+  const first = await open(`?matchId=${id}&since=0`);
+  const firstFrame = once(first.ws, "message", { signal: AbortSignal.timeout(3000) });
+  await advance(id, "timer", () => 0);
+  await firstFrame;
+  const closed = once(first.ws, "close");
+  first.ws.close();
+  await closed;
+  // Finish an all-dot innings and win the chase with a wide.
+  for (let i = 0; i < 5; i++) await advance(id, "admin", () => 0);
+  await advance(id, "admin", () => 0.96);
+  const cursor = first.frames.at(-1).seq;
+  const back = await open(`?matchId=${id}&since=${cursor}`);
+  const received = new Promise(resolve => back.ws.on("message", () => {
+    if (back.frames.at(-1).seq === 8) resolve();
+  }));
+  await advance(id, "admin", () => 0);
+  await received;
+  assert.deepEqual(back.frames.map(b => b.seq), [2,3,4,5,6,7,8]);
+  assert.deepEqual(back.frames.map(b => b.gameNumber), [1,1,1,1,1,1,2]);
+});

@@ -2,39 +2,24 @@ import type { Server } from "node:http";
 import { WebSocket, WebSocketServer } from "ws";
 import { deliveries, type Delivery } from "../cricket/matches.ts";
 import { parseSince } from "../cricket/cursor.ts";
-import { getDatabase } from "../db.ts";
+import { createPageReader, subscribe } from "./subscription.ts";
 
 type Fan = {
   socket: WebSocket;
-  cursor: number;
+  receive: ReturnType<typeof subscribe>["receive"];
   alive: boolean;
 };
 
-const maxQueuedBytes = 512 * 1024;
-
-function send(fan: Fan, seq: number, frame: string) {
-  if (fan.socket.readyState !== WebSocket.OPEN || seq <= fan.cursor) return;
-  if (fan.socket.bufferedAmount + Buffer.byteLength(frame) > maxQueuedBytes) {
-    fan.socket.close(1013, "Reconnect from your last processed sequence");
-    return;
-  }
-  fan.socket.send(frame);
-  fan.cursor = seq;
-}
-
-async function lookup(id: string) {
-  return getDatabase().match.findUnique({ where: { id }, select: { lastSeq: true } });
-}
-
 export function attachHub(server: Server, heartbeatMs = 30_000) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
+  const readPage = createPageReader();
   const rooms = new Map<string, Set<Fan>>();
 
   function broadcast(ball: Delivery) {
     const room = rooms.get(ball.matchId);
     if (!room) return;
-    const frame = JSON.stringify(ball);
-    for (const fan of room) send(fan, ball.seq, frame);
+    const frame = { seq: ball.seq, text: JSON.stringify(ball) };
+    for (const fan of room) fan.receive(frame);
   }
   deliveries.on("ball", broadcast);
 
@@ -53,7 +38,8 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     }
 
     wss.handleUpgrade(req, socket, head, ws => {
-      const fan: Fan = { socket: ws, cursor: since, alive: true };
+      const { receive, replay } = subscribe(ws, id, since, readPage);
+      const fan: Fan = { socket: ws, receive, alive: true };
       const room = rooms.get(id) ?? new Set<Fan>();
       room.add(fan);
       rooms.set(id, room);
@@ -64,11 +50,8 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
       ws.on("error", () => ws.terminate());
       ws.on("pong", () => { fan.alive = true; });
       ws.on("message", () => ws.close(1008, "Score feed is read-only"));
-      void lookup(id)
-        .then(match => {
-          if (!match) ws.close(1008, "Unknown match");
-        })
-        .catch(() => ws.close(1011, "Match unavailable"));
+      // Join first so a commit during the initial read cannot be missed.
+      void replay();
     });
   });
 
