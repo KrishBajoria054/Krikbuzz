@@ -1,3 +1,4 @@
+import { parseSince } from "./cursor.ts";
 import { Router } from "express";
 import { authenticate, requireAdmin } from "../auth/sessions.ts";
 import { advance, ballsSince, listMatches } from "./matches.ts";
@@ -13,12 +14,12 @@ matches.get("/", async (_req, res) => {
 });
 
 matches.get("/:id/balls", async (req, res) => {
-  const raw = req.query.since ?? "0";
-  if (typeof raw !== "string" || !/^\d+$/.test(raw) || Number(raw) > 2147483647) {
+  const since = parseSince(req.query.since);
+  if (since === null) {
     res.status(400).json({ error: "since must be a non-negative 32-bit integer" });
     return;
   }
-  const balls = await ballsSince(req.params.id, Number(raw));
+  const balls = await ballsSince(req.params.id, since);
   if (!balls) {
     res.status(404).json({ error: "Match not found" });
     return;

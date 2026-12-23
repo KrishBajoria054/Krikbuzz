@@ -1,3 +1,4 @@
+import { EventEmitter } from "node:events";
 import { getDatabase } from "../db.ts";
 import type { Ball, Prisma } from "../generated/prisma/client.ts";
 import { generate, runsFor } from "./delivery.ts";
@@ -67,6 +68,9 @@ function present(ball: Ball, names: Map<string, string>) {
   };
 }
 
+export type Delivery = ReturnType<typeof present>;
+export const deliveries = new EventEmitter<{ ball: [Delivery] }>();
+
 function playerNames(match: Match) {
   return new Map([...match.home.players, ...match.away.players].map(p => [p.id, p.name]));
 }
@@ -105,7 +109,7 @@ async function currentPeriod(tx: Tx, { match, game }: Loaded): Promise<Period> {
 // The first update locks the feed row until commit. A failed delivery also rolls
 // back the cursor. Competing timers recheck the deadline after acquiring the lock.
 export async function advance(matchId: string, mode: "timer" | "admin", random = Math.random) {
-  return getDatabase().$transaction(async tx => {
+  const committed = await getDatabase().$transaction(async tx => {
     const claimed = await tx.$executeRaw`
       UPDATE matches SET last_seq = last_seq + 1,
         next_ball_at = clock_timestamp() + interval '2 seconds'
@@ -138,4 +142,7 @@ export async function advance(matchId: string, mode: "timer" | "admin", random =
     }
     return present(ball, playerNames(match));
   });
+  // Publishing inside the transaction could expose a ball that later rolls back.
+  if (committed) deliveries.emit("ball", committed);
+  return committed;
 }
