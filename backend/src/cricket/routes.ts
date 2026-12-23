@@ -1,3 +1,4 @@
+import { chat } from "../chat/routes.ts";
 import { predictions } from "../predictions/routes.ts";
 import { parseSince } from "./cursor.ts";
 import { Router } from "express";
@@ -11,6 +12,7 @@ matches.use((_req, res, next) => {
 });
 
 matches.use(predictions);
+matches.use(chat);
 
 matches.get("/", async (_req, res) => {
   res.json(await listMatches());

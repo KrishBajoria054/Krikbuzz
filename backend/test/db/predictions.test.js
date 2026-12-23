@@ -4,7 +4,8 @@ import { getDatabase } from "../../dist/db.js";
 import { advance } from "../../dist/cricket/matches.js";
 import { startApi } from "../api.js";
 import { testMatch } from "./match-fixture.js";
-import { predict, signup } from "./prediction-fixture.js";
+import { signup } from "./fan-fixture.js";
+import { predict } from "./prediction-fixture.js";
 
 const db = getDatabase();
 after(() => db.$disconnect());

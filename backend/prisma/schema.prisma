@@ -24,6 +24,7 @@ model User {
 
   sessions    Session[]
   predictions Prediction[]
+  messages    ChatMessage[]
 
   @@map("users")
 }
@@ -68,16 +69,17 @@ model Player {
 
 // One feed has a permanent cursor, even when the simulator starts another game.
 model Match {
-  id          String       @id
-  homeId      String       @map("home_id")
-  awayId      String       @map("away_id")
-  home        Team         @relation("Home", fields: [homeId], references: [id])
-  away        Team         @relation("Away", fields: [awayId], references: [id])
-  overs       Int          @default(20)
-  lastSeq     Int          @default(0) @map("last_seq")
-  nextBallAt  DateTime     @default(now()) @map("next_ball_at") @db.Timestamptz(3)
+  id          String        @id
+  homeId      String        @map("home_id")
+  awayId      String        @map("away_id")
+  home        Team          @relation("Home", fields: [homeId], references: [id])
+  away        Team          @relation("Away", fields: [awayId], references: [id])
+  overs       Int           @default(20)
+  lastSeq     Int           @default(0) @map("last_seq")
+  nextBallAt  DateTime      @default(now()) @map("next_ball_at") @db.Timestamptz(3)
   games       Game[]
   predictions Prediction[]
+  messages    ChatMessage[]
 
   @@map("matches")
 }
@@ -162,4 +164,19 @@ model Prediction {
   @@id([matchId, gameNumber, innings, over, userId])
   @@index([userId, matchId])
   @@map("predictions")
+}
+
+// Chat IDs are independent of cricket delivery sequence numbers.
+model ChatMessage {
+  id        Int      @id @default(autoincrement())
+  matchId   String   @map("match_id")
+  match     Match    @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  userId    String   @map("user_id") @db.Uuid
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  text      String   @db.VarChar(500)
+  createdAt DateTime @default(dbgenerated("clock_timestamp()")) @map("created_at") @db.Timestamptz(3)
+
+  @@index([matchId, id])
+  @@index([userId, createdAt])
+  @@map("chat_messages")
 }

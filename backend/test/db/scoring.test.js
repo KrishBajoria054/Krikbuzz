@@ -8,7 +8,8 @@ import { getDatabase } from "../../dist/db.js";
 import { advance } from "../../dist/cricket/matches.js";
 import { settleOver } from "../../dist/predictions/scoring.js";
 import { startApi } from "../api.js";
-import { signup, predict } from "./prediction-fixture.js";
+import { signup } from "./fan-fixture.js";
+import { predict } from "./prediction-fixture.js";
 import { testMatch } from "./match-fixture.js";
 
 const db = getDatabase();
