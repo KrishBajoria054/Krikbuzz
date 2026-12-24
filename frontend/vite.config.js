@@ -1,0 +1,16 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
+
+const shared = ["cricket/innings.ts", "cricket/delivery.ts", "predictions/window.ts"]
+  .map(file => fileURLToPath(new URL("../backend/src/" + file, import.meta.url)));
+const proxy = {
+  "/api": "http://127.0.0.1:3000",
+  "/ws": { target: "ws://127.0.0.1:3000", ws: true },
+};
+
+export default defineConfig({
+  plugins: [react()],
+  server: { proxy, fs: { allow: [".", ...shared] } },
+  preview: { proxy },
+});

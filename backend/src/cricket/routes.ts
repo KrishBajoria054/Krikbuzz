@@ -7,7 +7,7 @@ import { chat } from "../chat/routes.ts";
 import { predictions } from "../predictions/routes.ts";
 import { parseSince } from "./cursor.ts";
 import { authenticate, requireAdmin } from "../auth/sessions.ts";
-import { advance, ballsSince, listMatches, snapshot } from "./matches.ts";
+import { advance, ballsSince, listMatches, matchCentre, snapshot } from "./matches.ts";
 
 export const matches = express.Router();
 matches.use((_req, res, next) => {
@@ -20,6 +20,15 @@ matches.use(chat);
 
 matches.get("/", async (_req, res) => {
   res.json(await listMatches());
+});
+
+matches.get("/:id/centre", async (req, res) => {
+  const centre = await matchCentre(req.params.id);
+  if (!centre) {
+    res.status(404).json({ error: "Match not found" });
+    return;
+  }
+  res.json(centre);
 });
 
 matches.get("/:id/balls", async (req, res) => {

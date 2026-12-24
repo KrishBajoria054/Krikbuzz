@@ -101,6 +101,30 @@ function playerNames(match: Match) {
   return new Map([...match.home.players, ...match.away.players].map(p => [p.id, p.name]));
 }
 
+// Bound the initial page by the current game, even after years of demo loops.
+// Snapshot the cursor, rosters and deliveries together before joining /ws.
+export function matchCentre(id: string) {
+  return getDatabase().$transaction(async tx => {
+    const match = await tx.match.findUnique({ where: { id }, include: { home: team, away: team } });
+    if (!match) return null;
+    const latest = await tx.game.findFirst({
+      where: { matchId: id }, orderBy: { number: "desc" }, select: { number: true },
+    });
+    const gameNumber = latest?.number ?? 1;
+    const balls = await tx.ball.findMany({
+      where: { matchId: id, gameNumber }, orderBy: { seq: "asc" },
+    });
+    const names = playerNames(match);
+    return {
+      id, lastSeq: match.lastSeq, gameNumber, oversLimit: match.overs,
+      teams: [match.home, match.away].map(({ id, name, players }) => ({
+        id, name, players: players.map(({ id, name }) => ({ id, name })),
+      })),
+      balls: balls.map(ball => present(ball, names)),
+    };
+  }, { isolationLevel: "RepeatableRead" });
+}
+
 export async function ballsSince(matchId: string, since: number, take?: number) {
   const db = getDatabase();
   const match = await db.match.findUnique({
