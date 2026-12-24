@@ -17,6 +17,7 @@
     "db:migrate": "prisma migrate dev",
     "test:db": "npm run build && node --test test/db/*.test.js",
     "test:live": "node scripts/check-live.mjs",
+    "ai:setup": "mkdir -p .models && swiftc -parse-as-library scripts/MatchModel.swift -o .models/match-model",
     "chat:setup": "node scripts/setup-chat.mjs",
     "test:moderation": "npm run build && node --test test/model/*.test.js"
   },

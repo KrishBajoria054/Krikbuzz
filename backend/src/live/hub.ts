@@ -1,3 +1,4 @@
+import { analysis, type Update } from "../ai/worker.ts";
 import { chatEvents } from "../chat/events.ts";
 import type { Message } from "../chat/store.ts";
 import type { Server } from "node:http";
@@ -12,6 +13,7 @@ type Fan = {
   receive: ReturnType<typeof subscribe>["receive"];
   receiveBoard: ReturnType<typeof subscribe>["receiveBoard"];
   receiveChat: ReturnType<typeof subscribe>["receiveChat"];
+  receiveAnalysis: ReturnType<typeof subscribe>["receiveAnalysis"];
   alive: boolean;
 };
 
@@ -44,6 +46,14 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     for (const fan of room) fan.receiveChat(text);
   }
 
+  function broadcastAnalysis(update: Update) {
+    const room = rooms.get(update.matchId);
+    if (!room) return;
+    const frame = { seq: update.ballSeq, text: JSON.stringify({ type: "commentary", ...update }) };
+    for (const fan of room) fan.receiveAnalysis(frame);
+  }
+
+  analysis.on("commentary", broadcastAnalysis);
   chatEvents.on("message", broadcastChat);
   deliveries.on("ball", broadcast);
   deliveries.on("settled", refreshLeaderboard);
@@ -63,8 +73,8 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     }
 
     wss.handleUpgrade(req, socket, head, ws => {
-      const { receive, receiveBoard, receiveChat, replay } = subscribe(ws, id, since, readPage);
-      const fan: Fan = { socket: ws, receive, receiveBoard, receiveChat, alive: true };
+      const { receive, receiveBoard, receiveChat, receiveAnalysis, replay } = subscribe(ws, id, since, readPage);
+      const fan: Fan = { socket: ws, receive, receiveBoard, receiveChat, receiveAnalysis, alive: true };
       const room = rooms.get(id) ?? new Set<Fan>();
       room.add(fan);
       rooms.set(id, room);
@@ -96,6 +106,7 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
 
   server.once("close", () => {
     clearInterval(heartbeat);
+    analysis.off("commentary", broadcastAnalysis);
     chatEvents.off("message", broadcastChat);
     deliveries.off("ball", broadcast);
     deliveries.off("settled", refreshLeaderboard);

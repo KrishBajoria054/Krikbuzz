@@ -141,6 +141,10 @@ model Ball {
   legalBalls   Int      @map("legal_balls")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  commentary       String?
+  commentarySource String?   @map("commentary_source")
+  analysisDue      DateTime? @map("analysis_due") @db.Timestamptz(3)
+
   @@id([matchId, seq])
   @@index([matchId, gameNumber, innings, seq])
   @@map("balls")

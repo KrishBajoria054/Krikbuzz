@@ -56,9 +56,23 @@ export function subscribe(socket: WebSocket, id: string, since: number, read: Re
     }
   }
 
+  // A commentary update can race an in-progress replay. Keep the update
+  // behind its delivery, and bound memory even on a stalled connection.
+  const annotations = new Map<number, string>();
+  function receiveAnalysis(frame: Frame) {
+    if (frame.seq <= cursor) write(frame.text);
+    else if (annotations.size < 128) annotations.set(frame.seq, frame.text);
+    else socket.close(1013, "Replay commentary from history");
+  }
+
   function send(frame: Frame) {
     if (!write(frame.text)) return false;
     cursor = frame.seq;
+    const annotation = annotations.get(cursor);
+    if (annotation) {
+      annotations.delete(cursor);
+      if (!write(annotation)) return false;
+    }
     if (!pendingBoard || pendingBoard.seq > cursor) return true;
     const board = pendingBoard;
     pendingBoard = undefined;
@@ -110,5 +124,5 @@ export function subscribe(socket: WebSocket, id: string, since: number, read: Re
     else void replay(); // Recover a gap, even if commit callbacks ran out of order.
   }
 
-  return { receive, receiveBoard, receiveChat: write, replay };
+  return { receive, receiveBoard, receiveChat: write, receiveAnalysis, replay };
 }

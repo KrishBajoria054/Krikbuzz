@@ -1,6 +1,6 @@
 // Start with the lastSeq from the displayed scoreboard. onBall must apply its
 // update synchronously. A retry resumes after the last successfully applied ball.
-export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, onChat, onState = () => {} }) {
+export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, onChat, onCommentary, onState = () => {} }) {
   const url = new URL("/ws", baseUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("matchId", matchId);
@@ -68,6 +68,10 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
       if (stopped || socket.readyState !== WebSocket.OPEN) return;
       try {
         const ball = JSON.parse(event.data);
+        if (ball.type === "commentary") {
+          if (ball.matchId === matchId && ball.ballSeq <= cursor) onCommentary?.(ball);
+          return;
+        }
         if (ball.type === "chat") {
           showChat([ball]);
           return;

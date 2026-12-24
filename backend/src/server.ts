@@ -1,3 +1,4 @@
+import { startAnalysis } from "./ai/worker.ts";
 import { attachHub } from "./live/hub.ts";
 import { startSimulator } from "./cricket/simulator.ts";
 import { app } from "./app.ts";
@@ -12,3 +13,4 @@ const server = app.listen(port, () => {
   console.log(`Krikbuzz API listening on port ${port}`);
 });
 attachHub(server);
+if (process.env.DATABASE_URL) server.once("close", startAnalysis());

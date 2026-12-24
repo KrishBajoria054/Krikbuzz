@@ -1,3 +1,4 @@
+import { immediate } from "../ai/commentary.ts";
 import { EventEmitter } from "node:events";
 import { settleOver } from "../predictions/scoring.ts";
 import { nextPrediction } from "../predictions/window.ts";
@@ -67,10 +68,15 @@ export function listMatches() {
 }
 
 function present(ball: Ball, names: Map<string, string>) {
+  const { analysisDue, ...stored } = ball;
+  const batsman = names.get(ball.strikerId) ?? ball.strikerId;
+  const bowler = names.get(ball.bowlerId) ?? ball.bowlerId;
   return {
-    ...ball, type: "ball" as const, runs: runsFor(ball), isLegal: ball.extra === "none",
-    batsman: names.get(ball.strikerId), nonStriker: names.get(ball.nonStrikerId),
-    bowler: names.get(ball.bowlerId), overs: overs(ball.legalBalls),
+    ...stored, type: "ball" as const, runs: runsFor(ball), isLegal: ball.extra === "none",
+    batsman, bowler, nonStriker: names.get(ball.nonStrikerId),
+    commentary: ball.commentary ?? immediate({ ...ball, batsman, bowler }),
+    commentarySource: ball.commentarySource ?? (analysisDue ? "pending" : "fallback"),
+    overs: overs(ball.legalBalls),
     runRate: perOver(ball.totalRuns, ball.legalBalls),
   };
 }
@@ -131,7 +137,7 @@ export async function advance(matchId: string, mode: "timer" | "admin", random =
     const { gameNumber, number } = period;
     const scored = state.play(generate(state.freeHit, random));
     const ball = await tx.ball.create({ data: {
-      matchId, seq: match.lastSeq, gameNumber, innings: number, ...scored,
+      matchId, seq: match.lastSeq, gameNumber, innings: number, ...scored, analysisDue: new Date(),
     } });
     if (state.complete) {
       const endedAt = ball.createdAt;
