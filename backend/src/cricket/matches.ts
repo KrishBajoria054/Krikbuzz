@@ -58,6 +58,19 @@ function card({ match, game }: Loaded) {
   };
 }
 
+// Read only this match. Reuse the same reconstruction as the public scorecard
+// so questions cannot mix deliveries from opposite sides of a game rollover.
+export function snapshot(id: string) {
+  return getDatabase().$transaction(async tx => {
+    if (!await tx.match.findUnique({ where: { id }, select: { id: true } })) return null;
+    const loaded = await load(tx, id);
+    const latest = await tx.ball.findUnique({
+      where: { matchId_seq: { matchId: id, seq: loaded.match.lastSeq } },
+    });
+    return { ...card(loaded), last: latest && present(latest, playerNames(loaded.match)) };
+  }, { isolationLevel: "RepeatableRead" });
+}
+
 export function listMatches() {
   return getDatabase().$transaction(async tx => {
     const ids = await tx.match.findMany({ select: { id: true }, orderBy: { id: "asc" } });

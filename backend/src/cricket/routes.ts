@@ -1,11 +1,14 @@
+import { rateLimit } from "express-rate-limit";
+import express from "express";
+import { z } from "zod";
+import { ask } from "../ai/ask.ts";
 import { chat } from "../chat/routes.ts";
 import { predictions } from "../predictions/routes.ts";
 import { parseSince } from "./cursor.ts";
-import { Router } from "express";
 import { authenticate, requireAdmin } from "../auth/sessions.ts";
-import { advance, ballsSince, listMatches } from "./matches.ts";
+import { advance, ballsSince, listMatches, snapshot } from "./matches.ts";
 
-export const matches = Router();
+export const matches = express.Router();
 matches.use((_req, res, next) => {
   res.set("Cache-Control", "no-store");
   next();
@@ -30,6 +33,30 @@ matches.get("/:id/balls", async (req, res) => {
     return;
   }
   res.json({ balls });
+});
+
+const questionBody = z.object({ question: z.string().trim().min(1).max(300) });
+const askLimit = rateLimit({
+  windowMs: 60_000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false,
+  message: { error: "Too many match questions. Try again in a minute." },
+});
+
+matches.post("/:id/ask", askLimit, express.json({ limit: "4kb" }), async (req, res) => {
+  const parsed = questionBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Provide a question of 1–300 characters" });
+    return;
+  }
+  const match = await snapshot(String(req.params.id));
+  if (!match) {
+    res.status(404).json({ error: "Match not found" });
+    return;
+  }
+  // Release the repeatable-read snapshot before any model work.
+  const { answer, source } = await ask(match, parsed.data.question);
+  res.set("X-Answer-Source", source);
+  res.set("X-Match-Seq", String(match.lastSeq));
+  res.json({ answer });
 });
 
 matches.post("/:id/simulate", authenticate, requireAdmin, async (req, res) => {
