@@ -8,7 +8,7 @@ function leaders(rows: { name: string; value: number }[], unit: string) {
   if (!rows.length) return [];
   const best = Math.max(...rows.map(row => row.value));
   const names = rows.filter(row => row.value === best).map(row => row.name);
-  const stat = best + " " + (best === 1 ? unit.slice(0, -1) : unit);
+  const stat = best + " " + (best === 1 ? (unit === "sixes" ? "six" : unit.slice(0, -1)) : unit);
   if (names.length > 1) {
     const tied = names.join(", ");
     return [tied + " are tied on " + stat + " each.", "Joint leaders with " + stat + " each are " + tied + "."];
@@ -64,7 +64,11 @@ export function answers(match: Match, question: string): string[] {
   if (/^(?:how many )?balls (?:are )?(?:left|remaining)$/.test(stat) && !innings.complete) {
     return [innings.ballsLeft + " legal balls remain.", team + " have " + innings.ballsLeft + " balls left."];
   }
-  if (/^(?:how many )?overs(?: (?:have been )?(?:bowled|completed|played))?$/.test(stat)) {
+  if (/^(?:how many )?overs (?:have been )?completed$/.test(stat)) {
+    const full = Math.floor(innings.legalBalls / 6);
+    return ["Completed overs so far — " + full + ".", "The number of completed overs is " + full + "."];
+  }
+  if (/^(?:how many )?overs(?: (?:have been )?(?:bowled|played))?$/.test(stat)) {
     return [innings.overs + " overs have been bowled.", "The innings is at " + innings.overs + " overs."];
   }
   if (/^(?:how many )?wickets(?: (?:have )?(?:fallen|down|lost))?$/.test(stat)) {
@@ -89,6 +93,13 @@ export function answers(match: Match, question: string): string[] {
   if (/^who won$/.test(game) && match.status === "finished") {
     const winner = match.teams.find(t => t.id === match.winnerId);
     return winner ? [winner.name + " won.", winner.name + " won the match."] : ["The game was tied.", "It was a tie."];
+  }
+  const most = /^who (?:has )?(?:hit|scored|has) (?:the )?most (fours|sixes)$/.exec(scoped !== q ? scoped : game);
+  if (most) {
+    const players = (scoped !== q ? [innings] : match.scorecards).flatMap(c => c.batting)
+      .map(b => ({ name: b.name, value: most[1] === "fours" ? b.fours : b.sixes })).filter(b => b.value > 0);
+    if (players.length) return leaders(players, most[1]);
+    return ["No " + most[1] + " have been hit.", "There have been no " + most[1] + " yet."];
   }
   const boundaries = /^(?:how many |total )?(fours|sixes|boundaries)(?: (?:have been )?(?:scored|hit))?$/;
   const count = boundaries.exec(game) ?? boundaries.exec(scoped);

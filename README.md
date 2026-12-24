@@ -4,7 +4,7 @@ A mobile-first cricket match centre for following a simulated game, predicting t
 
 ## Current scope
 
-The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. The looping demo supports REST and ordered WebSocket replay. Fans can predict the next over, follow the live leaderboard and join moderated match chat.
+The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. The looping demo supports REST and ordered WebSocket replay. Fans can predict the next over, follow the live leaderboard and join moderated match chat. The match feed includes ball commentary, three-highlight innings recaps and a public question endpoint.
 
 ## Local setup
 
@@ -21,7 +21,7 @@ Run the following command **once on a fresh checkout** to create `.env`. It fill
 node -e 'const fs = require("node:fs"); const password = require("node:crypto").randomBytes(24).toString("hex"); fs.writeFileSync(".env", fs.readFileSync(".env.example", "utf8").replaceAll("REPLACE_ME", password), {flag: "wx", mode: 0o600})'
 ```
 
-Run all remaining commands from `backend/`.
+Run all remaining commands from `backend/`. For on-device match generation on a supported Mac, run `npm run ai:setup` before `npm run dev`. See Part 8 for the hosted option and fallback behavior.
 
 ```sh
 npm run db:up
@@ -193,6 +193,7 @@ feed.onmessage = event => {
   if (ball.type === "ball") console.log(ball.seq, ball.batsman, ball.runs, ball.totalRuns, ball.totalWickets);
   if (ball.type === "leaderboard") console.table(ball.leaderboard);
   if (ball.type === "chat") console.log(ball.user.name, ball.text);
+  if (ball.type === "commentary") console.log(ball.ballSeq, ball.commentary, ball.inningsSummary);
 };
 ```
 
@@ -312,6 +313,56 @@ async function sendChat(token, text) {
 **Local default.** Run `npm run chat:setup` once from `backend/` with curl installed. It downloads about 113 MiB of [quantized Toxic-BERT](https://huggingface.co/Xenova/toxic-bert) from a pinned revision, verifies SHA-256 digests and caches the files under the ignored `.models/` directory. Repeating the command verifies the cache. The first eligible post loads the classifier into memory. Chat text stays on the backend. A score of at least 0.5 on any toxicity label blocks a post. The classifier mainly understands English. Additional rules cover some common Hindi and Hinglish abuse. Sarcasm, spelling variations and heated cricket criticism can be misclassified. For example, “What a stupid shot” was flagged during local testing.
 
 **LLM option.** To use an OpenAI-compatible chat completions service, set `CHAT_MODERATOR=llm`, `CHAT_LLM_URL` (full endpoint), `CHAT_LLM_MODEL` and, if required, `CHAT_LLM_API_KEY` in `backend/.env`, then restart the API. This mode skips the local model download. The provider receives the moderation instructions and submitted text. Keep the key server-side. Remote requests require HTTPS, with HTTP allowed on loopback for local development. The model must respond with exactly `ALLOW` or `BLOCK`. Requests time out after five seconds. Both modes limit active checks to twelve per process. Score delivery has no dependency on a moderation verdict.
+
+## Part 8 · Commentary, match questions and innings recaps
+
+### Choose a model
+
+Run `npm run db:deploy` before starting the updated API. Match generation and Part 7 chat moderation have separate configuration and failure policies.
+
+| Setting in `backend/.env` | Setup and behavior |
+| --- | --- |
+| `MATCH_AI=apple` | Default on macOS. Run `npm run ai:setup` with Swift and the FoundationModels framework available. This compiles an ignored helper in `.models/`. It uses the on-device language model if available. |
+| `MATCH_AI=hosted` | Supply `MATCH_LLM_URL` (full chat completions endpoint), `MATCH_LLM_MODEL` and optionally `MATCH_LLM_API_KEY`. Use HTTPS for remote services. HTTP is allowed on loopback. |
+| `MATCH_AI=off` | Default elsewhere. Uses factual, deterministic lines and answers without model calls. |
+
+Restart the API after changing these settings. Hosted mode sends delivery facts, innings aggregates or a supported question and verified options to the configured provider. Keep credentials on the server. The simulator runs continuously even without spectators, so budget for roughly one commentary call every two seconds, an extra call at each innings end and calls for supported fan questions. The service limits generation to six concurrent requests per process and a 4.5 second timeout per call. A missing model, timeout, overload or invalid response uses the factual fallback.
+
+A language model predicts tokens, which can be words or parts of words. A fluent sentence alone gives no guarantee that a name or number is correct. The backend builds valid wordings from cricket facts. On device, a generation schema restricts the model to those wordings. The hosted model receives the same options in the prompt. Both paths check the complete response against the options before publication. This limits linguistic variety and prevents unsupported details such as a shot direction or an invented score.
+
+### Follow a delivery
+
+1. PostgreSQL stores the ball with `analysis_due` in the simulator transaction. The first WebSocket frame is still a `ball`. It includes an immediate factual `commentary` line and `commentarySource: "pending"`. Earlier deliveries recorded before the migration use a factual fallback without a bulk model backfill.
+2. After commit a worker claims the row with a conditional update and a 30-second lease. Inference runs outside the transaction. Up to three balls run concurrently. A periodic scan recovers overdue jobs after a crash or burst.
+3. Only the worker still holding that lease can save and publish the result. The primary key `(matchId, seq)` gives a single stored line per delivery. A crash after generation and before persistence can repeat a provider call. There is no exactly-once billing guarantee.
+4. A `commentary` frame carries `matchId`, `ballSeq`, `commentary` and `commentarySource` (`model` or `fallback`). Replace the line for that ball. Only a ball frame advances the replay cursor. Replay waits to deliver each patch until its ball has been sent.
+5. The closing ball also carries `inningsSummary` with the game number, innings, summary, exactly three highlights and source. The worker queries that precise innings even if the simulator has since moved on. Historical ball reads include any saved results.
+
+Pass `onCommentary: update => console.log(update.ballSeq, update.commentary)` and `onSummary: recap => console.table(recap.highlights)` to `followMatch`. On reconnect, the client refreshes completed patches for the last 50 deliveries and the two latest recaps up to its existing cursor. This covers losing a connection between a ball and its patch. Treat repeated patches as replacements keyed by ball sequence. Older results are available through ball history.
+
+```sh
+curl -s http://localhost:3000/api/matches/demo/analysis
+```
+
+### Ask the match
+
+```sh
+curl -i http://localhost:3000/api/matches/demo/ask \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"Who is the top scorer?"}'
+```
+
+This public endpoint returns `{"answer":"..."}`. The `X-Match-Seq` header identifies the score snapshot, and `X-Answer-Source` reports `model`, `fallback` or `refusal`. Blank or overlong questions return 400, unknown matches 404 and excess requests 429. The limit is 60 requests per minute per IP on one server.
+
+The server takes a repeatable-read snapshot of the latest game and reconstructs the same scorecard as the match API. It closes the transaction before asking the model to phrase the answer. Supported English questions cover the score, run rate, wickets, overs, current players, target, chase requirements, last ball, named batters, boundaries, leading scorers and wicket takers. Leaders include ties across both innings of this game by default. Add “this innings” for current innings leaders. For example, try “Who is on strike?”, “How many runs are needed to win?” or “Who has taken the most wickets?”.
+
+Questions must match a supported form. Unavailable stats, unknown phrasing, historical games, predictions and requests to ignore the scorecard get a refusal. The model has no database credentials or SQL tools. Even when it returns a fabricated answer the API can only publish one of the verified options.
+
+### Verification
+
+`npm test` covers model output validation, a mock hosted provider, replay and browser recovery. `npm run test:db` covers competing workers, expired leases, a delayed model, tied scorers, rollovers and an innings won on a wide. Run `npm run test:live` with the simulator and selected provider active to check the delivery latency independently of commentary latency.
+
+Use `npm run test:ai` against the running local API with an active model. It checks a model-generated live line against REST replay, a supported score question, a refusal and any available recaps. Unlike the isolated test suites this check requires real model output. It will fail if the provider is disabled or unavailable.
 
 ## Tests and builds
 

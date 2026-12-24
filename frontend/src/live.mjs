@@ -1,6 +1,6 @@
 // Start with the lastSeq from the displayed scoreboard. onBall must apply its
 // update synchronously. A retry resumes after the last successfully applied ball.
-export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, onChat, onCommentary, onState = () => {} }) {
+export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, onChat, onCommentary, onSummary, onState = () => {} }) {
   const url = new URL("/ws", baseUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("matchId", matchId);
@@ -38,11 +38,41 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
     onChat(sorted.slice(-50));
   }
 
+  // Patches only replace the matching line, never advance the score cursor.
+  // Refresh after opening the socket to cover updates missed while offline.
+  const recentSummaries = new Set();
+  function showSummary(summary) {
+    if (!onSummary || stopped || summary?.matchId !== matchId ||
+        summary.ballSeq > cursor || recentSummaries.has(summary.ballSeq)) return;
+    recentSummaries.add(summary.ballSeq);
+    if (recentSummaries.size > 8) recentSummaries.delete(Math.min(...recentSummaries));
+    onSummary(summary);
+  }
+
+  function showCommentary(update) {
+    if (stopped || update.matchId !== matchId || update.ballSeq > cursor) return;
+    onCommentary?.(update);
+    if (update.inningsSummary) showSummary(update.inningsSummary);
+  }
+
   function connect() {
     url.searchParams.set("since", String(cursor));
     socket = new WebSocket(url);
     socket.onopen = () => {
       onState("connected");
+      if ((onCommentary || onSummary) && cursor > 0) {
+        const path = "/api/matches/" + encodeURIComponent(matchId) + "/analysis?through=" + cursor;
+        fetch(new URL(path, baseUrl))
+          .then(response => {
+            if (!response.ok) throw new Error("Analysis unavailable");
+            return response.json();
+          })
+          .then(({ updates, summaries }) => {
+            updates.forEach(showCommentary);
+            summaries.forEach(showSummary);
+          })
+          .catch(() => { if (!stopped) onState("analysis-unavailable"); });
+      }
       if (onChat) {
         const path = "/api/matches/" + encodeURIComponent(matchId) + "/chat";
         fetch(new URL(path, baseUrl))
@@ -69,7 +99,7 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
       try {
         const ball = JSON.parse(event.data);
         if (ball.type === "commentary") {
-          if (ball.matchId === matchId && ball.ballSeq <= cursor) onCommentary?.(ball);
+          showCommentary(ball);
           return;
         }
         if (ball.type === "chat") {
@@ -87,6 +117,7 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
         }
         onBall(ball);
         cursor = ball.seq;
+        if (ball.inningsSummary) showSummary(ball.inningsSummary);
         if (pending) showBoard();
         delay = 250;
       } catch {

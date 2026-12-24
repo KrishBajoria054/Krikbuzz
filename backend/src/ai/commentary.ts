@@ -3,6 +3,8 @@ import { generate, type Generate } from "./model.ts";
 
 type Facts = Outcome & { batsman: string; bowler: string; totalRuns: number; totalWickets: number };
 
+const actions = new Map([[1, "a single"], [2, "two"], [3, "three"], [4, "four"], [6, "six"]]);
+
 function phrases({ batsman: bat, bowler, isWicket, extra, batRuns: runs }: Facts) {
   if (isWicket) return ["Bowled! " + bowler + " dismisses " + bat + ".",
     bowler + " bowls " + bat + "!", "Wicket! " + bat + " is bowled by " + bowler + "."];
@@ -15,7 +17,8 @@ function phrases({ batsman: bat, bowler, isWicket, extra, batRuns: runs }: Facts
   }
   if (!runs) return ["Dot ball from " + bowler + " to " + bat + ".",
     "No run for " + bat + " off " + bowler + ".", bowler + " to " + bat + ", no run."];
-  const action = ["", "a single", "two", "three", "four", "", "six"][runs];
+  const action = actions.get(runs);
+  if (!action) throw new Error("Unsupported run count");
   return [bat + " scores " + action + " off " + bowler + ".",
     bowler + " to " + bat + ", " + action + (runs >= 4 ? "!" : "."),
     bat + (runs >= 4 ? " hits " : " takes ") + action + " off " + bowler + "."];

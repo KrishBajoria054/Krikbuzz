@@ -1,6 +1,7 @@
 import { rateLimit } from "express-rate-limit";
 import express from "express";
 import { z } from "zod";
+import { analysisHistory } from "../ai/history.ts";
 import { ask } from "../ai/ask.ts";
 import { chat } from "../chat/routes.ts";
 import { predictions } from "../predictions/routes.ts";
@@ -33,6 +34,20 @@ matches.get("/:id/balls", async (req, res) => {
     return;
   }
   res.json({ balls });
+});
+
+matches.get("/:id/analysis", async (req, res) => {
+  const through = req.query.through === undefined ? undefined : parseSince(req.query.through);
+  if (through === null) {
+    res.status(400).json({ error: "Invalid analysis cursor" });
+    return;
+  }
+  const history = await analysisHistory(req.params.id, through);
+  if (!history) {
+    res.status(404).json({ error: "Match not found" });
+    return;
+  }
+  res.json(history);
 });
 
 const questionBody = z.object({ question: z.string().trim().min(1).max(300) });

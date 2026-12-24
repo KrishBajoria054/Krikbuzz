@@ -13,4 +13,7 @@ const server = app.listen(port, () => {
   console.log(`Krikbuzz API listening on port ${port}`);
 });
 attachHub(server);
-if (process.env.DATABASE_URL) server.once("close", startAnalysis());
+if (process.env.DATABASE_URL) {
+  const stopAnalysis = startAnalysis();
+  server.once("close", stopAnalysis);
+}

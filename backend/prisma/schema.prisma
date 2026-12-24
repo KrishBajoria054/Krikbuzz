@@ -141,6 +141,7 @@ model Ball {
   legalBalls   Int      @map("legal_balls")
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
 
+  inningsSummary   Json?     @map("innings_summary")
   commentary       String?
   commentarySource String?   @map("commentary_source")
   analysisDue      DateTime? @map("analysis_due") @db.Timestamptz(3)
