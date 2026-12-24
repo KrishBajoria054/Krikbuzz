@@ -364,7 +364,37 @@ Questions must match a supported form. Unavailable stats, unknown phrasing, hist
 
 Use `npm run test:ai` against the running local API with an active model. It checks a model-generated live line against REST replay, a supported score question, a refusal and any available recaps. Unlike the isolated test suites this check requires real model output. It will fail if the provider is disabled or unavailable.
 
+## Part 9 · React match centre
+
+From a second terminal in the repository root, install and start the web client while the API is running on port 3000.
+
+```sh
+cd frontend
+npm ci
+npm run dev
+```
+
+Open <http://127.0.0.1:5173/>. Vite proxies HTTP requests under `/api` and WebSocket upgrades at `/ws` to the local Express server. For a single origin without Vite, run `npm run build` in `frontend/`. Express serves the resulting `frontend/dist/` at <http://localhost:3000/>. Rebuild after changing the UI. The browser and backend use the same pure cricket rules, so keep both directories together at build time.
+
+### How the browser stays current
+
+1. `useMatch` fetches `GET /api/matches/demo/centre`. A single PostgreSQL snapshot returns both public rosters, the current game’s deliveries and its last committed sequence. Loading only this game bounds the initial response independently of how many times the demo has looped.
+2. One `followMatch` subscription joins from that sequence. Switching tabs preserves the connection. Queued React updates apply deliveries in order. A reconnect requests any gap, and the first delivery of a new game replaces the old deliveries while preserving the sequence. The connection status and retry action are visible if the server is unavailable.
+3. `src/score.mjs` runs the same innings engine and prediction window calculation as Express. Replaying a T20 in the browser costs a small amount of CPU per update and avoids a scorecard request per delivery. Only the server accepts picks, settles points and moderates chat.
+4. Commentary updates replace pending lines, keyed by the sequence. The latest two completed innings recaps are available under Commentary. Fan chat and rankings use their own updates. The score cursor remains independent.
+5. Reading the match and asking questions are public. The authenticated flows keep the opaque Bearer token in per-tab session storage and restore the account through `/api/auth/me`. Signing out revokes the server session. Scripts on this origin can access session storage, so avoid injecting untrusted scripts or HTML. User-generated text is rendered as React text. The theme is the only setting persisted to local storage.
+
+### Browser verification
+
+From `frontend/`, run `npm test` for the local score model. Run `npm run test:browser` with Chrome installed, backend dependencies, the migrated development database and local chat model available. It builds both projects and runs a temporary local server against an isolated game and test account. Checks cover narrow and desktop layouts, a failed initial request, socket recovery, scorecard, questions, signup, prediction settlement, rankings, chat moderation, sign-out and game rollover. The script removes its fixtures. It never submits test picks or messages to the live demo.
+
+The stadium background at `frontend/public/stadium.jpg` was generated with the built-in imagegen tool and exported as a web JPEG. The generation prompt was
+
+> Create a cinematic ultra-wide panoramic sports photograph for a cricket scoreboard background, aspect ratio 4:1. A grand packed Indian cricket stadium at night, viewed symmetrically from low in the stands looking across the oval. Deep midnight blue and petrol teal sky, cool white floodlight arrays blazing from the far left and right edges, soft light shafts through humid haze, detailed curving tiers of tiny cheering spectators and scattered glints of white light. A thin strip of vivid emerald outfield along the bottom. Keep the central 60% dark and calm with open sky for white score text to be added later. Frame the two floodlight clusters about 10% from each edge and one third from the top. Photorealistic, atmospheric and immersive. No graphics, lettering, logos, signage, flags or foreground figures.
+
 ## Tests and builds
+
+Run the following from `backend/`.
 
 ```sh
 npm test
@@ -386,7 +416,8 @@ Development runs TypeScript directly with Node's file watcher. Use `npm run buil
 6. Lock predictions at the first delivery of each over and update the leaderboard.
 7. Add rate-limited fan chat and moderation.
 8. Generate ball commentary and answer match questions using stored statistics.
-9. Complete the mobile match centre and test deployment, offline access, voice questions and wicket alerts.
+9. Build and test the mobile match centre.
+10. Test deployment, scaling, offline access, voice questions and wicket alerts.
 
 ## Development
 

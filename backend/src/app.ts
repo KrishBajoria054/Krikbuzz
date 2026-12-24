@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import express, { type ErrorRequestHandler } from "express";
 import { auth } from "./auth/routes.ts";
 import { matches } from "./cricket/routes.ts";
@@ -38,4 +39,6 @@ const handleError: ErrorRequestHandler = (error, _req, res, next) => {
   console.error("Request failed", error.name, error.code);
   res.status(500).json({ error: "Internal server error" });
 };
+// Both the TS watcher and compiled server can serve the production web build.
+app.use(express.static(fileURLToPath(new URL("../../frontend/dist/", import.meta.url))));
 app.use(handleError);
