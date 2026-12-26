@@ -1,6 +1,6 @@
 import type { Ball } from "../generated/prisma/client.ts";
 
-export type Outcome = Pick<Ball, "batRuns" | "extra" | "isWicket">;
+export type Outcome = Pick<Ball, "batRuns" | "extra" | "isWicket"> & { dismissal?: string | null };
 
 // Buckets out of 100. These are demo weights, not measured player statistics.
 const outcomes: [number, number, Outcome["extra"], boolean][] = [
