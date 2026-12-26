@@ -2,6 +2,7 @@ import { json, Router, type Response } from "express";
 import { z } from "zod";
 import { authenticate } from "../auth/sessions.ts";
 import { getDatabase } from "../db.ts";
+import { chatText } from "./content.ts";
 import { chatEvents } from "./events.ts";
 import { moderate } from "./moderation.ts";
 import { parseSince } from "../cricket/cursor.ts";
@@ -23,9 +24,7 @@ chat.get("/:id/chat", async (req, res) => {
   res.json(page);
 });
 
-const content = z.object({
-  text: z.string().trim().min(1).max(500).regex(/^[^\p{Cc}\p{Zl}\p{Zp}\p{Cs}]+$/u).refine(text => /[^\s\p{Cf}]/u.test(text)),
-});
+const content = z.object({ text: chatText });
 
 function limited(res: Response, seconds: number) {
   res.set("Retry-After", String(seconds));

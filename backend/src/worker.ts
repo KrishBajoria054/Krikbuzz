@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { startJobs } from "./jobs.ts";
-import { workerEvents } from "./redis/worker-events.ts";
+import { matchEvents } from "./redis/events.ts";
 
 if (!process.env.DATABASE_URL || !process.env.REDIS_URL) {
   throw new Error("The standalone worker needs DATABASE_URL and REDIS_URL");
@@ -8,7 +8,7 @@ if (!process.env.DATABASE_URL || !process.env.REDIS_URL) {
 
 let jobs: ReturnType<typeof startJobs> | undefined;
 let stopping = false;
-const events = workerEvents(process.env.REDIS_URL, message => {
+const events = matchEvents(process.env.REDIS_URL, "worker", message => {
   // Admin simulation originates in the API process.
   if (message.type === "ball") jobs?.analyze(message);
 });

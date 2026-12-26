@@ -1,4 +1,4 @@
-import type { WorkerEvent } from "../redis/worker-events.ts";
+import type { MatchEvent } from "../redis/protocol.ts";
 import { analysis, type Update } from "../ai/worker.ts";
 import { chatEvents } from "../chat/events.ts";
 import type { Message } from "../chat/store.ts";
@@ -21,13 +21,13 @@ type Fan = {
 export function attachHub(server: Server, heartbeatMs = 30_000) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const readPage = createPageReader();
-  const rooms = new Map<string, Set<Fan>>();
+  const rooms = new Map<string, { fans: Set<Fan>; chatIds: Set<number> }>();
 
-  function broadcast(ball: Delivery | Extract<WorkerEvent, { type: "ball" }>) {
+  function broadcast(ball: Delivery | Extract<MatchEvent, { type: "ball" }>) {
     const room = rooms.get(ball.matchId);
     if (!room) return;
     const frame = { seq: ball.seq, text: JSON.stringify(ball) };
-    for (const fan of room) fan.receive(frame);
+    for (const fan of room.fans) fan.receive(frame);
   }
   function refreshLeaderboard(id: string) {
     const room = rooms.get(id);
@@ -36,22 +36,26 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     void leaderboard(id, 50).then(board => {
       if (!board) return;
       const frame = { seq: board.asOfSeq, text: JSON.stringify({ type: "leaderboard", ...board }) };
-      for (const fan of room) fan.receiveBoard(frame);
+      for (const fan of room.fans) fan.receiveBoard(frame);
     }).catch(() => console.error("Leaderboard refresh failed"));
   }
 
-  function broadcastChat(message: Message) {
+  function broadcastChat(message: Message | Extract<MatchEvent, { type: "chat" }>) {
     const room = rooms.get(message.matchId);
-    if (!room) return;
+    if (!room || room.chatIds.has(message.id)) return;
+    // Two APIs can publish adjacent IDs out of order. Track membership, not a
+    // high-water mark, and release the bounded cache with the match room.
+    room.chatIds.add(message.id);
+    if (room.chatIds.size > 128) room.chatIds.delete(room.chatIds.values().next().value!);
     const text = JSON.stringify({ type: "chat", ...message });
-    for (const fan of room) fan.receiveChat(text);
+    for (const fan of room.fans) fan.receiveChat(text);
   }
 
   function broadcastAnalysis(update: Update) {
     const room = rooms.get(update.matchId);
     if (!room) return;
     const frame = { seq: update.ballSeq, text: JSON.stringify({ type: "commentary", ...update }) };
-    for (const fan of room) fan.receiveAnalysis(frame);
+    for (const fan of room.fans) fan.receiveAnalysis(frame);
   }
 
   analysis.on("commentary", broadcastAnalysis);
@@ -76,12 +80,12 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     wss.handleUpgrade(req, socket, head, ws => {
       const { receive, receiveBoard, receiveChat, receiveAnalysis, replay } = subscribe(ws, id, since, readPage);
       const fan: Fan = { socket: ws, receive, receiveBoard, receiveChat, receiveAnalysis, alive: true };
-      const room = rooms.get(id) ?? new Set<Fan>();
-      room.add(fan);
+      const room = rooms.get(id) ?? { fans: new Set<Fan>(), chatIds: new Set<number>() };
+      room.fans.add(fan);
       rooms.set(id, room);
       ws.on("close", () => {
-        room.delete(fan);
-        if (room.size === 0) rooms.delete(id);
+        room.fans.delete(fan);
+        if (room.fans.size === 0) rooms.delete(id);
       });
       ws.on("error", () => ws.terminate());
       ws.on("pong", () => { fan.alive = true; });
@@ -93,7 +97,7 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
 
   const heartbeat = setInterval(() => {
     for (const room of rooms.values()) {
-      for (const fan of room) {
+      for (const fan of room.fans) {
         if (!fan.alive) {
           fan.socket.terminate();
         } else if (fan.socket.readyState === WebSocket.OPEN) {
@@ -114,9 +118,10 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     wss.close();
   });
 
-  function receive(message: WorkerEvent) {
+  function receive(message: MatchEvent) {
     switch (message.type) {
       case "ball": return broadcast(message);
+      case "chat": return broadcastChat(message);
       case "commentary": return broadcastAnalysis(message);
       case "settled": return refreshLeaderboard(message.matchId);
     }

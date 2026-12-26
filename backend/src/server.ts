@@ -1,6 +1,6 @@
 import "dotenv/config";
 import { attachHub } from "./live/hub.ts";
-import { workerEvents } from "./redis/worker-events.ts";
+import { matchEvents } from "./redis/events.ts";
 import { app } from "./app.ts";
 
 const port = Number(process.env.PORT ?? 3000);
@@ -12,8 +12,8 @@ export const server = app.listen(port, () => console.log("Krikbuzz API listening
 const hub = attachHub(server);
 
 if (process.env.REDIS_URL) {
-  const events = workerEvents(process.env.REDIS_URL, hub.receive);
+  const events = matchEvents(process.env.REDIS_URL, "api", hub.receive);
   server.once("close", events.close);
-  void events.ready.then(() => console.log("API subscribed to worker events"))
+  void events.ready.then(() => console.log("API subscribed to match events"))
     .catch(() => console.error("API Redis connection stopped"));
 }

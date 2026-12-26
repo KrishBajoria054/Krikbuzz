@@ -241,7 +241,7 @@ const stop = followMatch({
 
 The server pings every 30 seconds and terminates connections that fail to answer by the next check. WebSocket clients normally reply to pings automatically. Replay pauses if queued data exceeds 256 KiB. Five seconds of stalled replay or an attempted write past 512 KiB triggers a 1013 close so the fan can resume later. Ordered replay depends on retaining the history in PostgreSQL.
 
-Each API owns its WebSocket connections. The dedicated worker passes deliveries, settlement notifications and analysis to the API through Redis Pub/Sub. Full cross-instance chat and Redis outage recovery remain pending. At 100,000 fans, measure socket memory, outbound bandwidth and the time to enqueue one broadcast. Simultaneous reconnects can also exhaust the database pool. A local 50-client run cannot establish production capacity.
+Each API owns its WebSocket connections. The dedicated worker passes deliveries, settlement notifications and analysis to the API through Redis Pub/Sub. APIs relay approved chat to one another. Redis outage reconciliation remains pending. At 100,000 fans, measure socket memory, outbound bandwidth and the time to enqueue one broadcast. Simultaneous reconnects can also exhaust the database pool. A local 50-client run cannot establish production capacity.
 
 ### Reproduce the fan-out check
 
@@ -323,7 +323,7 @@ async function sendChat(token, text) {
 2. PostgreSQL checks the fan's last five accepted messages across all sessions and matches. A sixth inside ten seconds returns 429 with a `Retry-After` header in seconds. This early check avoids spending model time on a full quota.
 3. Obvious abuse rules and the selected model screen the message outside the transaction. Blocked messages get 422. An unavailable model, invalid verdict or full moderation queue returns 503. Neither path stores or broadcasts the text.
 4. A short transaction locks the fan row and checks the rolling window again. If two tabs passed the first check with one slot left, only one can use it. A separate advisory lock orders inserts per match without locking the scoreboard row for updates. This serializes writes in a busy room. Rejected attempts consume no slots, so production deployments should also limit requests before model inference.
-5. After commit, the hub broadcasts `{type:"chat", id, matchId, user:{id,name}, text, createdAt}` to that match on this server. Each chat message has its own ID. The ball cursor stays unchanged. The browser helper accepts `onChat: messages => console.table(messages)`. It merges live frames with the latest 50 messages on connect and reconnect, orders by ID and removes duplicates. Fetch older pages separately. Render fan names and messages as plain text. History failures report `chat-unavailable` via `onState`.
+5. After commit, the hub broadcasts `{type:"chat", id, matchId, user:{id,name}, text, createdAt}` to that match locally and forwards the approved message to other APIs via Redis. Each chat message has its own ID. The ball cursor stays unchanged. The browser helper accepts `onChat: messages => console.table(messages)`. It merges live frames with the latest 50 messages on connect and reconnect, orders by ID and removes duplicates. Fetch older pages separately. Render fan names and messages as plain text. History failures report `chat-unavailable` via `onState`.
 
 ### Choosing a moderator
 
@@ -472,11 +472,33 @@ Use the same database, Redis URL and optional `REDIS_PREFIX` in both processes. 
 
 1. PostgreSQL commits the delivery and any prediction settlement together. The producer publishes the committed ball and, when needed, a settlement notification. Each API delivers the ball to its local match room and refreshes the leaderboard after settlement.
 2. The worker analyzes its own balls immediately. It also listens for balls from the API's admin route. A PostgreSQL lease protects analysis jobs. Commentary and three-highlight recaps travel back through Redis after persistence.
-3. Each process ignores messages with its own origin ID. Remote messages go directly to consumers, which prevents forwarding loops. The hub still checks sequence numbers and replays missing balls. Chat broadcasts remain local for this step.
+3. Each process ignores messages with its own origin ID. Remote messages go directly to consumers, which prevents forwarding loops. The hub still checks sequence numbers and replays missing balls. Part 10D adds a separate channel for approved chat.
 
 A stopped standalone worker pauses automatic play. Restart it under a process supervisor in deployment. PostgreSQL retains the sequence, due time and outstanding analysis. A Redis outage can delay updates until a later ball triggers gap recovery or the fan reconnects. Independent reconciliation is still pending. The API's health and readiness endpoints do not check worker liveness.
 
 Run `npm run test:worker` against development PostgreSQL and Redis. The tests use isolated matches, a unique Redis prefix and the deterministic commentary fallback. They check the API with the worker stopped, manual deliveries, restart on an open socket, and the end-of-innings leaderboard and recap. Run `npm run test:live` and `npm run test:ai` against the running demo for timing and model checks.
+
+## Part 10D · Distributing match events
+
+`src/redis/events.ts` shares one publisher and one subscriber per process. Both channels use the same optional `REDIS_PREFIX`. Each event includes its match ID, so an API can route it to the correct WebSocket room without creating one Redis subscription per fan.
+
+| Default channel | Producers | Subscribers | Contents |
+| --- | --- | --- | --- |
+| `krikbuzz:worker:v1` | Worker and admin simulation route | APIs and worker | Deliveries, prediction settlement notifications, commentary and recaps |
+| `krikbuzz:chat:v1` | APIs | APIs | Approved, committed public chat messages |
+
+### Follow a message from API A to API B
+
+1. A authenticates the fan and checks the quota. After moderation, PostgreSQL locks that fan's row and checks the quota again before saving. Both processes use the same five-message window.
+2. After commit, A sends the public message to its local room and publishes once. A process UUID lets A ignore its own Redis echo. The payload contains the public author ID and display name, text, message ID, match ID and creation time.
+3. B checks the envelope, type, channel and public fields in `src/redis/protocol.ts`. It sends the result directly to its local room. Receiving an event never fires the publisher again. The worker does not subscribe to chat.
+4. Each active room remembers 128 recent chat IDs to discard repeated frames. Concurrent API requests can publish out of order, so the hub accepts an unseen lower ID. The browser merges by ID and sorts messages. Closing the last connection releases the room cache.
+
+Redis is a trusted internal service. Schema checks catch malformed payloads, while moderation and authorization run at the HTTP boundary. Restrict Redis publishing to trusted processes. A prefix isolates channel names and does not grant access control.
+
+This design avoids a database lookup for each remote message. Every API receives traffic for all matches, even if a room is empty there. Pub/Sub does not retain disconnected messages. On reconnect the browser reloads the latest 50 chat messages from PostgreSQL. The bounded duplicate cache does not guarantee exactly-once delivery through outages.
+
+Run `npm run test:distribution` in `backend/` with development Redis and PostgreSQL running. It starts two temporary API processes with an isolated channel prefix and a local mock moderation provider. It checks both posting directions, a shared rate limit, rejected messages, duplicate and out-of-order IDs, match isolation and the unchanged ball cursor. `npm test` includes the Redis protocol checks.
 
 ## Tests and builds
 
