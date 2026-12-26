@@ -5,7 +5,11 @@ export async function startApi(t) {
   const server = app.listen(0, "127.0.0.1");
   t.after(() => new Promise((resolve) => server.close(resolve)));
   await once(server, "listening");
-  const base = `http://127.0.0.1:${server.address().port}/api`;
+  return apiAt("127.0.0.1:" + server.address().port);
+}
+
+export function apiAt(address) {
+  const base = "http://" + address + "/api";
 
   return async (path, { method = "GET", token, body } = {}) => {
     const headers = {};

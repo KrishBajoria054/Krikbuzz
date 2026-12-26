@@ -500,6 +500,22 @@ This design avoids a database lookup for each remote message. Every API receives
 
 Run `npm run test:distribution` in `backend/` with development Redis and PostgreSQL running. It starts two temporary API processes with an isolated channel prefix and a local mock moderation provider. It checks both posting directions, a shared rate limit, rejected messages, duplicate and out-of-order IDs, match isolation and the unchanged ball cursor. `npm test` includes the Redis protocol checks.
 
+## Part 10E · Verify two WebSocket hubs
+
+Run `npm run test:distribution` from `backend/` with the migrated development database and Redis running. The suite creates isolated matches, starts temporary API processes on different ports and removes its fixtures. The broadcast test connects 25 WebSockets per API before starting one simulator worker. The test worker uses deterministic commentary so the check needs no external model.
+
+- Each socket must receive five consecutive, identical ball events, each in under one second from the stored creation timestamp. Successive deliveries must be at most three seconds apart. The check reports per-API worst latency and the overall 95th percentile for those 250 messages.
+- One fan disconnects from the second API for two balls and resumes on the first with its last sequence number. Both missed deliveries must arrive in order before the following live ball. The check also compares scoring fields with both APIs' PostgreSQL history. Commentary and summaries can be finalized after the original broadcast.
+- A separate short match races two predictions for one user across both APIs. Exactly one succeeds. Both sets of fans must see the closing ball before the matching leaderboard and the same three-highlight recap.
+
+To check two already running APIs against the live `demo`, supply their distinct origins. Both must share the same database, Redis prefix and worker. Use direct API URLs to control the split. Keep the database and test machine clocks synchronized for latency measurements.
+
+```sh
+npm run test:live -- http://127.0.0.1:3001 http://127.0.0.1:3002
+```
+
+With no arguments, `npm run test:live` still checks 50 clients on port 3000. A single URL checks 50 clients at that endpoint. Local timings include the database transaction, Redis propagation and WebSocket delivery. Public network performance must be measured separately.
+
 ## Tests and builds
 
 Run the following from `backend/`.
