@@ -27,6 +27,8 @@ Run all remaining commands from `backend/`. For on-device match generation on a 
 npm run db:up
 npm run db:deploy
 npm run db:status
+# When REDIS_URL is configured
+npm run redis:up
 npm run chat:setup
 npm run dev
 ```
@@ -134,7 +136,7 @@ There is no public route to grant admin privileges. For a local walkthrough, a d
 
 ## Part 4 · Live cricket engine
 
-Run `npm run db:up`, `npm run db:deploy` and `npm run dev` from `backend/` after installing dependencies. With `DATABASE_URL` configured, the API process automatically plays a delivery roughly every 2.8 seconds. The simulator timer and PostgreSQL deadline share `deliveryIntervalMs`, leaving 200 ms for processing and scheduling within the 3-second limit. Use `SIMULATOR=off npm run dev` for a read-only timer configuration. Authorized manual simulation still works.
+Run `npm run db:up`, `npm run db:deploy` and `npm run dev` from `backend/` after installing dependencies. With `DATABASE_URL` configured, the simulator automatically plays a delivery roughly every 2.8 seconds. The simulator timer and PostgreSQL deadline share `deliveryIntervalMs`, leaving 200 ms for processing and scheduling within the 3-second limit. Use `SIMULATOR=off npm run dev` for a read-only timer configuration. Authorized manual simulation still works.
 
 ### Read the demo
 
@@ -239,7 +241,7 @@ const stop = followMatch({
 
 The server pings every 30 seconds and terminates connections that fail to answer by the next check. WebSocket clients normally reply to pings automatically. Replay pauses if queued data exceeds 256 KiB. Five seconds of stalled replay or an attempted write past 512 KiB triggers a 1013 close so the fan can resume later. Ordered replay depends on retaining the history in PostgreSQL.
 
-The hub currently receives commits from one Node process. Additional replicas need a shared event source such as Redis Pub/Sub and gap recovery from PostgreSQL. At 100,000 fans, measure socket memory, outbound bandwidth and the time to enqueue one broadcast. Simultaneous reconnects can also exhaust the database pool. A local 50-client run cannot establish production capacity.
+Each API owns its WebSocket connections. The dedicated worker passes deliveries, settlement notifications and analysis to the API through Redis Pub/Sub. Full cross-instance chat and Redis outage recovery remain pending. At 100,000 fans, measure socket memory, outbound bandwidth and the time to enqueue one broadcast. Simultaneous reconnects can also exhaust the database pool. A local 50-client run cannot establish production capacity.
 
 ### Reproduce the fan-out check
 
@@ -341,7 +343,7 @@ Run `npm run db:deploy` before starting the updated API. Match generation and Pa
 | `MATCH_AI=hosted` | Supply `MATCH_LLM_URL` (full chat completions endpoint), `MATCH_LLM_MODEL` and optionally `MATCH_LLM_API_KEY`. Use HTTPS for remote services. HTTP is allowed on loopback. |
 | `MATCH_AI=off` | Default elsewhere. Uses factual, deterministic lines and answers without model calls. |
 
-Restart the API after changing these settings. Hosted mode sends delivery facts, innings aggregates or a supported question and verified options to the configured provider. Keep credentials on the server. The simulator runs continuously even without spectators, so budget for roughly one commentary call every 2.8 seconds, an extra call at each innings end and calls for supported fan questions. The service limits generation to six concurrent requests per process and a 4.5 second timeout per call. A missing model, timeout, overload or invalid response uses the factual fallback.
+Restart the API and worker after changing these settings. Hosted mode sends delivery facts, innings aggregates or a supported question and verified options to the configured provider. Keep credentials on the server. The simulator runs continuously even without spectators, so budget for roughly one commentary call every 2.8 seconds, an extra call at each innings end and calls for supported fan questions. The service limits generation to six concurrent requests per process and a 4.5 second timeout per call. A missing model, timeout, overload or invalid response uses the factual fallback.
 
 A language model predicts tokens, which can be words or parts of words. A fluent sentence alone gives no guarantee that a name or number is correct. The backend builds valid wordings from cricket facts. On device, a generation schema restricts the model to those wordings. The hosted model receives the same options in the prompt. Both paths check the complete response against the options before publication. This limits linguistic variety and prevents unsupported details such as a shot direction or an invented score.
 
@@ -409,7 +411,7 @@ The stadium background at `frontend/public/stadium.jpg` was generated with the b
 
 ## Part 10B · Local Redis and Pub/Sub verification
 
-PostgreSQL holds the match history. Redis delivers notifications to connected subscribers. At this stage the API can open Redis connections, while live WebSocket events still use the in-process hub. Routing real matches through Redis and proving delivery across two API instances are separate steps.
+PostgreSQL holds the match history. Redis delivers notifications to connected subscribers. The API and worker connect independently. See Part 10C for startup commands and event flow.
 
 From `backend/`, after installing dependencies and creating `.env`, run
 
@@ -421,7 +423,7 @@ npm run test:redis
 
 Expect `PONG`. Compose binds Redis to `127.0.0.1:6380` on the host, forwarding to port 6379 inside the container. A service inside this Compose network can use `redis://redis:6379`. This unauthenticated Redis instance is for local development only. Stop it with `docker compose stop redis`.
 
-To enable the two connections in the API, add `REDIS_URL=redis://127.0.0.1:6380` to `backend/.env` and restart the API. Omit the variable for the existing single-server setup. The integration test defaults to that local address and honors `REDIS_URL` when configured. Use a development instance for tests. The API's readiness endpoint still checks PostgreSQL.
+To enable the two connections in the API, add `REDIS_URL=redis://127.0.0.1:6380` to `backend/.env` and restart the local launcher. Omit the variable for the existing single-process setup. The integration test defaults to that local address and honors `REDIS_URL` when configured. Use a development instance for tests. The API's readiness endpoint still checks PostgreSQL.
 
 Each process shares a publisher and a subscriber across its fans. Keeping subscriptions on a dedicated socket separates incoming messages from outbound commands. The client retries lost connections and disables offline command queuing. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/) has at-most-once delivery. A disconnected subscriber needs PostgreSQL replay to recover missed balls.
 
@@ -440,6 +442,41 @@ docker compose exec redis redis-cli PUBLISH krikbuzz:check:practice '{"seq":101,
 ```
 
 With just these subscribers, the publisher reports two recipients. Both subscribers should print the same payload. Exit each subscriber with Ctrl+C. This test channel is independent of the demo. The automated test uses a unique channel, checks the actual payloads, then unsubscribes one client and verifies that only the other gets the next message.
+
+## Part 10C · Run the API and background worker separately
+
+The **API** serves HTTP requests, WebSockets, chat moderation and Ask. Only authenticated admins can request a manual delivery. The **worker** has no HTTP port. It runs the demo clock, generates ball commentary and writes innings recaps. Each process has its own database pool, so budget for both when setting PostgreSQL connection limits.
+
+### Running locally
+
+From `backend/`, run `npm ci` on a fresh checkout and configure PostgreSQL as above. Set `REDIS_URL=redis://127.0.0.1:6380` in `.env`. Use one of the following launch options.
+
+- **One command** — run `npm run dev` or, after building, `npm start`. With Redis configured, `src/main.ts` starts an API and forks one worker. It restarts the child after an unexpected exit. Without a Redis URL this local shortcut runs the existing all-in-one setup.
+- **Independent processes** — after the preparation below, run each command in a separate terminal. Start exactly one worker for the deployment. Additional API processes use only `start:api`. Do not combine these with the one-command launcher, which starts its own worker.
+
+```sh
+npm run db:up
+npm run db:deploy
+npm run redis:up
+npm run build
+```
+
+| Terminal | Compiled | With file watching |
+| --- | --- | --- |
+| 1 · API | `npm run start:api` | `npm run dev:api` |
+| 2 · Background jobs | `npm run start:worker` | `npm run dev:worker` |
+
+Use the same database, Redis URL and optional `REDIS_PREFIX` in both processes. The default channel is `krikbuzz:worker:v1`. Use a distinct prefix per environment sharing Redis. The standalone worker requires both URLs and waits for its initial Redis subscription. With `SIMULATOR=off`, the worker still processes commentary for admin deliveries.
+
+### What crosses the process boundary
+
+1. PostgreSQL commits the delivery and any prediction settlement together. The producer publishes the committed ball and, when needed, a settlement notification. Each API delivers the ball to its local match room and refreshes the leaderboard after settlement.
+2. The worker analyzes its own balls immediately. It also listens for balls from the API's admin route. A PostgreSQL lease protects analysis jobs. Commentary and three-highlight recaps travel back through Redis after persistence.
+3. Each process ignores messages with its own origin ID. Remote messages go directly to consumers, which prevents forwarding loops. The hub still checks sequence numbers and replays missing balls. Chat broadcasts remain local for this step.
+
+A stopped standalone worker pauses automatic play. Restart it under a process supervisor in deployment. PostgreSQL retains the sequence, due time and outstanding analysis. A Redis outage can delay updates until a later ball triggers gap recovery or the fan reconnects. Independent reconciliation is still pending. The API's health and readiness endpoints do not check worker liveness.
+
+Run `npm run test:worker` against development PostgreSQL and Redis. The tests use isolated matches, a unique Redis prefix and the deterministic commentary fallback. They check the API with the worker stopped, manual deliveries, restart on an open socket, and the end-of-innings leaderboard and recap. Run `npm run test:live` and `npm run test:ai` against the running demo for timing and model checks.
 
 ## Tests and builds
 

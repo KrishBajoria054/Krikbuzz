@@ -43,29 +43,37 @@ export async function annotate({ matchId, seq }: Key, model: Generate = generate
   if (saved.count) analysis.emit("commentary", { matchId, ballSeq: seq, ...line, inningsSummary });
 }
 
-export function startAnalysis() {
-  let active = 0;
+export function startAnalysis(matchId?: string) {
+  const active = new Set<Promise<void>>();
+  let stopped = false;
   function run(key: Key) {
-    if (active >= 3) return; // The database retains overflow.
-    active++;
-    void annotate(key).catch(() => console.error("Ball analysis deferred"))
-      .finally(() => { active--; });
+    if (stopped || active.size >= 3 || (matchId && key.matchId !== matchId)) return;
+    const job = annotate(key).catch(() => console.error("Ball analysis deferred"))
+      .finally(() => { active.delete(job); });
+    active.add(job);
   }
 
   async function recover() {
-    if (active >= 3) return;
+    if (active.size >= 3) return;
     const overdue = await getDatabase().ball.findMany({
-      where: { analysisDue: { lte: new Date(Date.now() - 8000) } },
-      select: { matchId: true, seq: true }, orderBy: { analysisDue: "asc" }, take: 3 - active,
+      where: { matchId, analysisDue: { lte: new Date(Date.now() - 8000) } },
+      select: { matchId: true, seq: true }, orderBy: { analysisDue: "asc" }, take: 3 - active.size,
     });
     for (const key of overdue) run(key);
   }
 
   deliveries.on("ball", run);
-  const timer = setInterval(() => void recover().catch(() => console.error("Analysis recovery failed")), 3000);
-  timer.unref();
-  return () => {
+  let scan: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    scan = recover().catch(() => console.error("Analysis recovery failed"));
+  }, 3000);
+
+  async function stop() {
+    stopped = true;
     clearInterval(timer);
     deliveries.off("ball", run);
-  };
+    await scan;
+    await Promise.all(active);
+  }
+  return { run, stop };
 }

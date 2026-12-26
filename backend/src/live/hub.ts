@@ -1,3 +1,4 @@
+import type { WorkerEvent } from "../redis/worker-events.ts";
 import { analysis, type Update } from "../ai/worker.ts";
 import { chatEvents } from "../chat/events.ts";
 import type { Message } from "../chat/store.ts";
@@ -22,7 +23,7 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
   const readPage = createPageReader();
   const rooms = new Map<string, Set<Fan>>();
 
-  function broadcast(ball: Delivery) {
+  function broadcast(ball: Delivery | Extract<WorkerEvent, { type: "ball" }>) {
     const room = rooms.get(ball.matchId);
     if (!room) return;
     const frame = { seq: ball.seq, text: JSON.stringify(ball) };
@@ -112,4 +113,13 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     deliveries.off("settled", refreshLeaderboard);
     wss.close();
   });
+
+  function receive(message: WorkerEvent) {
+    switch (message.type) {
+      case "ball": return broadcast(message);
+      case "commentary": return broadcastAnalysis(message);
+      case "settled": return refreshLeaderboard(message.matchId);
+    }
+  }
+  return { receive };
 }

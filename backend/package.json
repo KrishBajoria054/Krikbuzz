@@ -7,9 +7,14 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "prisma generate && node --watch src/server.ts",
+    "dev": "prisma generate && node --watch src/main.ts",
+    "dev:api": "node --watch src/server.ts",
+    "dev:worker": "node --watch src/worker.ts",
     "build": "prisma generate && tsc",
-    "start": "node dist/server.js",
+    "start": "node dist/main.js",
+    "start:api": "node dist/server.js",
+    "start:worker": "node dist/worker.js",
+    "test:worker": "npm run build && node --test test/worker/*.test.js",
     "test": "npm run build && node --test test/*.test.js",
     "db:up": "docker compose up -d --wait db",
     "redis:up": "docker compose up -d --wait redis",
