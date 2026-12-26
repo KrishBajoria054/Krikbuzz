@@ -40,7 +40,7 @@ export async function summarize(ball: Ball, period: Period, model: Generate = ge
   const top = [...batters.values()].sort((a, b) => b.runs - a.runs)[0];
   const batting = top ? top.name + " scored " + top.runs + " off the bat." : "All runs came from extras.";
   const wicket = balls.find(b => b.isWicket);
-  const bowling = wicket ? wicket.bowler.name + " bowled " + wicket.striker.name + " for the first wicket."
+  const bowling = wicket ? wicket.bowler.name + " dismissed " + wicket.striker.name + " for the first wicket."
     : "No wickets fell.";
   const boundary = fours + sixes === 0 ? "There were no boundaries."
     : team + " hit " + fours + (fours === 1 ? " four" : " fours") + " and " + sixes + (sixes === 1 ? " six." : " sixes.");

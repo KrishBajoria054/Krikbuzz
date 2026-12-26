@@ -7,9 +7,8 @@ import { after, test } from "node:test";
 import { WebSocket } from "ws";
 import { app } from "../../dist/app.js";
 import { getDatabase } from "../../dist/db.js";
-import { advance } from "../../dist/cricket/matches.js";
 import { attachHub } from "../../dist/live/hub.js";
-import { testMatch } from "./match-fixture.js";
+import { advance, testMatch } from "./match-fixture.js";
 
 const db = getDatabase();
 after(() => db.$disconnect());

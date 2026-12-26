@@ -5,9 +5,9 @@ import { WebSocket } from "ws";
 import { app } from "../../dist/app.js";
 import { attachHub } from "../../dist/live/hub.js";
 import { getDatabase } from "../../dist/db.js";
-import { advance, ballsSince } from "../../dist/cricket/matches.js";
+import { ballsSince } from "../../dist/cricket/matches.js";
 import { annotate } from "../../dist/ai/worker.js";
-import { testMatch } from "./match-fixture.js";
+import { advance, testMatch } from "./match-fixture.js";
 
 const db = getDatabase();
 after(() => db.$disconnect());

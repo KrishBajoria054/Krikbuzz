@@ -1548,6 +1548,116 @@ p[role="alert"],
     height: 22px;
   }
 }
+.match-context {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 6px 25px;
+  font-size: 13px;
+  color: var(--muted);
+  border-bottom: 1px solid var(--edge);
+}
+.match-context > span:first-child {
+  font-weight: 700;
+  color: var(--ink);
+}
+.match-context > button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  min-height: 34px;
+  color: var(--green);
+  font-weight: 750;
+}
+.person > span {
+  white-space: normal;
+}
+.role {
+  font-size: 0.9em;
+  color: var(--muted);
+}
+dialog:has(.player-form) {
+  width: min(540px, 96vw);
+}
+.player-form p {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+.player-form a {
+  color: var(--green);
+}
+.player-form .innings-select {
+  padding: 14px 0;
+}
+.player-form button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex: 1;
+  font-weight: 650;
+}
+.player-form img {
+  width: 18px;
+  border-radius: 50%;
+}
+.player-form table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.player-form tr {
+  border-bottom: 1px solid var(--edge);
+}
+.player-form th,
+.player-form td {
+  padding: 6px;
+}
+.player-form th:first-child {
+  text-align: left;
+  padding-left: 0;
+}
+.player-form thead,
+.player-form small {
+  font-size: 12px;
+  color: var(--muted);
+}
+.player-form small {
+  display: block;
+  font-weight: 500;
+}
+@media (max-width: 600px) {
+  .match-context {
+    gap: 10px;
+    padding: 4px 14px;
+    font-size: 12px;
+  }
+  .player-form table {
+    font-size: 12px;
+  }
+  .player-form th,
+  .player-form td {
+    padding-inline: 3px;
+  }
+  .player-form small {
+    font-size: 11px;
+  }
+}
+@media (max-width: 370px) {
+  .match-context {
+    gap: 6px;
+    font-size: 11px;
+    padding-inline: 9px;
+  }
+  .match-context > button svg {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

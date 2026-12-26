@@ -1,7 +1,7 @@
 import type { Player } from "../generated/prisma/client.ts";
 import { runsFor, type Outcome } from "./delivery.ts";
 
-type PlayerInfo = Pick<Player, "id" | "name">;
+type PlayerInfo = Pick<Player, "id" | "name"> & { bowlingOvers?: number[] };
 
 export function overs(balls: number) {
   return `${Math.floor(balls / 6)}.${balls % 6}`;
@@ -21,6 +21,7 @@ export class InningsState {
   wickets = 0;
   legalBalls = 0;
   freeHit = false;
+  private readonly spells: number[];
   private striker = 0;
   private partner = 1;
 
@@ -29,9 +30,19 @@ export class InningsState {
     this.limit = oversLimit * 6;
     this.target = target;
     this.batting = batters.map(({ id, name }) => ({
-      id, name, runs: 0, balls: 0, fours: 0, sixes: 0, out: false,
+      id, name, runs: 0, balls: 0, fours: 0, sixes: 0, out: false, dismissal: null as string | null,
     }));
-    this.bowling = fielders.slice(6).map(({ id, name }) => ({
+    const scheduled = fielders.filter(p => p.bowlingOvers?.length)
+      .sort((a, b) => a.bowlingOvers![0] - b.bowlingOvers![0]);
+    // Keep the original five-bowler rotation for archived games.
+    const attack = scheduled.length ? scheduled : fielders.slice(6);
+    this.spells = Array.from({ length: oversLimit }, (_, i) => {
+      if (!scheduled.length) return i % attack.length;
+      const index = attack.findIndex(p => p.bowlingOvers?.includes(i + 1));
+      if (index < 0) throw new Error("Missing bowling assignment");
+      return index;
+    });
+    this.bowling = attack.map(({ id, name }) => ({
       id, name, runs: 0, balls: 0, wickets: 0,
     }));
   }
@@ -41,15 +52,20 @@ export class InningsState {
       (this.target !== null && this.runs >= this.target);
   }
 
+  get strikerId() {
+    return this.batting[this.striker].id;
+  }
+
   get bowler() {
-    return this.bowling[Math.floor(this.legalBalls / 6) % this.bowling.length];
+    return this.bowling[this.spells[Math.floor(this.legalBalls / 6)]];
   }
 
   play(outcome: Outcome) {
     if (this.complete) throw new Error("Innings already complete");
     const { batRuns, extra, isWicket } = outcome;
     const legal = extra === "none";
-    if (isWicket && (!legal || this.freeHit || batRuns !== 0)) throw new Error("Invalid bowled dismissal");
+    const dismissal = isWicket ? outcome.dismissal ?? "bowled" : null;
+    if (isWicket && (!legal || this.freeHit || batRuns !== 0)) throw new Error("Invalid dismissal");
     if (extra === "wide" && batRuns !== 0) throw new Error("Wide cannot score off the bat");
 
     // Capture the participants and slot before a wicket, strike change or over.
@@ -72,6 +88,7 @@ export class InningsState {
     if (batRuns === 6) batter.sixes++;
     if (isWicket) {
       batter.out = true;
+      batter.dismissal = dismissal;
       bowler.wickets++;
       this.wickets++;
       if (this.wickets < 10) this.striker = this.wickets + 1;
@@ -81,7 +98,7 @@ export class InningsState {
     if (legal && this.legalBalls % 6 === 0) this.swap();
     this.freeHit = extra === "noBall" || (this.freeHit && extra === "wide");
 
-    return { ...before, batRuns, extra, isWicket, totalRuns: this.runs,
+    return { ...before, batRuns, extra, isWicket, dismissal, totalRuns: this.runs,
       totalWickets: this.wickets, legalBalls: this.legalBalls };
   }
 

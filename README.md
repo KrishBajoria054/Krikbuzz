@@ -155,16 +155,31 @@ A ball contains its match, game and innings identifiers, the participants before
 Match (demo) → Game 1, Game 2, ...
                  └─ Innings 1 and 2
                       └─ Ball (match ID, sequence)
-Team → 11 Players ← striker, non-striker and bowler on each Ball
+Team → lineup version → 11 Players ← striker, non-striker and bowler on each Ball
 ```
 
-The third migration seeds India and Australia with fictional lineups. Games alternate who bats first. An innings references its game by match ID and game number. The primary key on balls supports ordered replay across innings and games. A separate index locates an innings within a game.
+Each game stores a lineup version. The original demo players remain available to finish in-progress games and replay older deliveries. The next game uses the real XIs. An open client on the original lineup receives `nextTeams` in the centre response and switches at the game boundary. Games alternate who bats first. An innings references its game by match ID and game number. The primary key on balls supports ordered replay across innings and games. A separate index locates an innings within a game.
 
 ### 4B–4E · Generation, scoring and results
 
-- `src/cricket/delivery.ts` uses illustrative weights per 100 draws. A deterministic random source lets tests cover every interval.
-- `src/cricket/innings.ts` applies each outcome. The six legal balls in an over may be interspersed with wides and no-balls. Each extra costs one run. A no-ball can include runs off the bat and grants a free hit, carried across a wide. The demo models bowled wickets only. A wicket draw on a free hit becomes a dot. Byes, run-outs, rain rules and super overs are outside this model.
-- Batters switch on odd runs off the bat and at the end of an over. This demo counts balls faced excluding wides, and balls bowled excluding both wides and no-balls. Five bowlers rotate in order. The run rate uses six times the score divided by legal deliveries, rounded to two decimals. Before the first legal ball the displayed rate is zero.
+The demo simulates new games with the XIs from the [Gold Coast T20I on 6 November 2025](https://www.cricket.com.au/matches/CA%3A23420/australia-men-india-men-australia-v-india-t20is-2025-men). Open **Playing XIs** on the Live or Scorecard tab to see historical figures. The main scoreboard and Ask use only this simulated game.
+
+**Historical data.** The counts in `backend/src/cricket/form.json` are derived from [Cricsheet](https://cricsheet.org/downloads/) under [ODC-By 1.0](https://opendatacommons.org/licenses/by/1-0/). They cover 42,115 deliveries across 185 available men's T20Is involving India or Australia from 1 January 2021 through 5 November 2025, excluding super overs. Missing matches and the time window affect the sample. Averages use runs per dismissal, strike rates use runs per 100 balls faced, and economy uses runs charged per six legal balls. These are sample statistics. The fixture itself supplies the roster and bowling spells only. Australia's chase ended during over 19, so we assigned India's unused 20th to Arshdeep Singh.
+
+To rebuild with Python 3.10 or later, download the [men's T20I JSON archive](https://cricsheet.org/downloads/t20s_male_json.zip) and run the following in `backend/`. The archive can change. Compare the embedded sample digest and review the counts before updating the checked-in file. The live server needs no download.
+
+```sh
+python3 scripts/player_data.py /path/to/t20s_male_json.zip > /tmp/krikbuzz-form.json
+diff -u src/cricket/form.json /tmp/krikbuzz-form.json
+```
+
+**Generating a delivery**
+
+- `src/cricket/form.ts` uses event frequencies in overs 1–6, 7–15 and 16–20. A batting average alone cannot say whether a player scores through singles or boundaries. To reduce small-sample noise we mix in 60 balls of batting-position data for the striker and 100 balls of phase data for the bowler. These weights are modeling choices.
+- For legal outcomes, multiply the batter and bowler rates and divide by the shared phase rate once. Normalize the results, reserving the bowler's estimated probability of wides and no-balls. A no-ball uses pooled off-bat runs. Wicket types use the bowler's counts plus a pooled prior of 20 dismissals. These are estimated matchups. The model does not adjust for pitch, weather or chase pressure.
+- `src/cricket/delivery.ts` retains the original generator to finish legacy games and script repeatable scoring scenarios in tests.
+- `src/cricket/innings.ts` applies each outcome. The six legal balls in an over may be interspersed with wides and no-balls. Each extra costs one run. A no-ball can include runs off the bat and grants a free hit, carried across a wide. The demo supports caught, bowled, LBW and stumped dismissals. Free hits exclude these wickets. Byes, run-outs, rain rules and super overs are outside this model.
+- Batters switch on odd runs off the bat and at the end of an over. This demo counts balls faced excluding wides, and balls bowled excluding both wides and no-balls. The bowling plan limits bowlers to four overs each and prevents consecutive overs. The run rate uses six times the score divided by legal deliveries, rounded to two decimals. Before the first legal ball the displayed rate is zero.
 - The first innings ends at 120 legal balls or ten wickets. The chase also ends as soon as the batting side reaches the first total plus one. The last delivery leaves the game in `inningsBreak` or `finished` until the next tick. A finished game with a null `winnerId` is tied.
 
 ### 4F–4G · Timer, manual deliveries and recovery

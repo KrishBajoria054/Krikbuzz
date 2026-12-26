@@ -2,7 +2,7 @@ import type { Ball } from "../generated/prisma/client.ts";
 
 export type Outcome = Pick<Ball, "batRuns" | "extra" | "isWicket"> & { dismissal?: string | null };
 
-// Buckets out of 100. These are demo weights, not measured player statistics.
+// The original weights only finish in-flight legacy games and drive deterministic test fixtures.
 const outcomes: [number, number, Outcome["extra"], boolean][] = [
   // weight, runs off the bat, extra, bowled
   [29, 0, "none", false],

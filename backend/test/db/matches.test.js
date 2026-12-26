@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { getDatabase } from "../../dist/db.js";
-import { advance, ballsSince, listMatches } from "../../dist/cricket/matches.js";
+import { ballsSince, listMatches } from "../../dist/cricket/matches.js";
 import { startApi } from "../api.js";
-import { testMatch } from "./match-fixture.js";
+import { advance, testMatch } from "./match-fixture.js";
 
 const db = getDatabase();
 after(() => db.$disconnect());
@@ -73,7 +73,7 @@ test("rebuilding the current innings preserves free hits, strike and bowler tota
   await advance(id, "admin", () => 0.995);
   await advance(id, "admin", wide);
   const next = await advance(id, "admin", () => 0.94);
-  assert.equal(next.strikerId, "IND02");
+  assert.equal(next.strikerId, "b4b99816");
   assert.equal(next.isWicket, false);
   assert.equal(next.totalRuns, 3);
   assert.equal(next.legalBalls, 1);

@@ -7,7 +7,7 @@ const db = getDatabase();
 after(() => db.$disconnect());
 
 test("demo has two complete lineups in batting order", async () => {
-  const team = { include: { players: { orderBy: { position: "asc" } } } };
+  const team = { include: { players: { where: { lineup: 2 }, orderBy: { position: "asc" } } } };
   const demo = await db.match.findUniqueOrThrow({
     where: { id: "demo" }, include: { home: team, away: team },
   });

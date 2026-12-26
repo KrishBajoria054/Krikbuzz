@@ -6,6 +6,7 @@ import {
   ChevronDown,
   MessagesSquare,
   Radio,
+  Users,
   Table2,
   AlignLeft,
   SlidersHorizontal,
@@ -13,6 +14,7 @@ import {
 } from "lucide-react";
 import india from "flag-icons/flags/1x1/in.svg";
 import australia from "flag-icons/flags/1x1/au.svg";
+import { Dialog } from "./Fans";
 import { label } from "./score.mjs";
 
 function Bat() {
@@ -78,7 +80,7 @@ function situation({ current: c, sides }) {
 }
 
 export function ScoreBanner({ score, connected }) {
-  const { current, over, sides, cards, gameNumber } = score;
+  const { current, over, sides, cards } = score;
   const [shared, setShared] = useState("");
   const count = over.reduce((n, b) => n + b.runs, 0);
   async function share() {
@@ -101,7 +103,7 @@ export function ScoreBanner({ score, connected }) {
             <i />
             {connected ? "Live" : "Offline"}
           </span>
-          T20 <span className="divider-dot" /> Match {gameNumber} <span className="divider-dot" /> Simulation
+          T20I <span className="divider-dot" /> Gold Coast <span className="divider-dot" /> Simulation
         </div>
         <button onClick={share} className="share" aria-label="Share match" title="Share match">
           {shared ? (
@@ -193,8 +195,102 @@ function bowlingRows(card) {
   return card.bowling.map((p) => ({ ...p, maidens: maidens.get(p.id) ?? 0 }));
 }
 
+function PlayerName({ player }) {
+  return (
+    <>
+      {player.name}
+      {player.role && (
+        <span className="role" title={player.role === "C" ? "Captain" : "Wicketkeeper"}>
+          {" "}({player.role.toLowerCase()})
+        </span>
+      )}
+    </>
+  );
+}
+
+function PlayingXIs({ sides, close }) {
+  const [selected, select] = useState(sides[0].id);
+  const team = sides.find((side) => side.id === selected);
+  const rate = (value) => value == null ? "–" : value.toFixed(2);
+  return (
+    <Dialog title="Playing XIs" close={close}>
+      <div className="player-form">
+        <p>Men’s T20Is · 1 Jan 2021 – 5 Nov 2025</p>
+        <div className="innings-select">
+          {sides.map((side) => (
+            <button key={side.id} aria-pressed={side === team} onClick={() => select(side.id)}>
+              <img src={side.id === "IND" ? india : australia} alt="" />
+              {side.name}
+            </button>
+          ))}
+        </div>
+        <table aria-label={team.name + " historical T20I performance"}>
+          <thead>
+            <tr>
+              <th scope="col">Player</th>
+              <th scope="col" title="Batting average">Avg</th>
+              <th scope="col" title="Batting strike rate">SR</th>
+              <th scope="col" title="Bowling wickets">Wkts</th>
+              <th scope="col" title="Runs conceded per over">Econ</th>
+            </tr>
+          </thead>
+          <tbody>
+            {team.players.map((p) => (
+              <tr key={p.id}>
+                <th scope="row">
+                  <PlayerName player={p} />
+                  <small>{p.form.games} matches · {p.form.runs} {p.form.runs === 1 ? "run" : "runs"}</small>
+                </th>
+                <td>{rate(p.form.average)}</td>
+                <td>{rate(p.form.strikeRate)}</td>
+                <td>{p.form.economy === null ? "–" : p.form.wickets}</td>
+                <td>{rate(p.form.economy)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        <p>
+          This simulation uses batting and bowling patterns from available matches in this period.
+          {" "}Data from <a href="https://cricsheet.org/" target="_blank" rel="noreferrer">Cricsheet</a>
+          {" "}under <a href="https://opendatacommons.org/licenses/by/1-0/" target="_blank" rel="noreferrer">ODC-By 1.0</a>.
+        </p>
+      </div>
+    </Dialog>
+  );
+}
+
+function MatchContext({ score }) {
+  const [open, setOpen] = useState(false);
+  const { current, sides } = score;
+  const lastWicket = current.deliveries.findLast((ball) => ball.isWicket);
+  const runs = current.runs - (lastWicket?.totalRuns ?? 0);
+  const balls = current.legalBalls - (lastWicket?.legalBalls ?? 0);
+  const phase = current.legalBalls < 36 ? "Powerplay" : current.legalBalls < 90 ? "Middle overs" : "Death overs";
+  return (
+    <div className="match-context">
+      <span>
+        {current.complete ? (current.innings === 1 ? "Innings break" : "Match complete") : phase}
+      </span>
+      {!current.complete && <span>Partnership <b>{runs} ({balls})</b></span>}
+      {sides[0].players[0].form && (
+        <button aria-haspopup="dialog" onClick={() => setOpen(true)}>
+          <Users size={15} /> Playing XIs
+        </button>
+      )}
+      {open && <PlayingXIs sides={sides} close={() => setOpen(false)} />}
+    </div>
+  );
+}
+
+function dismissalText(card, player) {
+  const wicket = card.deliveries.find((ball) => ball.isWicket && ball.strikerId === player.id);
+  const kind = { bowled: "Bowled", caught: "Caught", lbw: "LBW", stumped: "Stumped" }[player.dismissal];
+  return kind + " · " + wicket.bowler;
+}
+
 function PlayerTable({ card, bowling = false, full = false }) {
   const names = bowling ? ["Bowler", "O", "M", "R", "W", "Econ"] : ["Batter", "R", "B", "4s", "6s", "SR"];
+  const team = bowling ? card.opposition : card.team;
   const rows = bowling ? bowlingRows(card) : card.batting;
   const last = card.deliveries.at(-1);
   const active = bowling
@@ -219,12 +315,12 @@ function PlayerTable({ card, bowling = false, full = false }) {
           <tr key={p.id}>
             <th scope="row">
               <span className="person">
-                <Jersey team={bowling ? card.opposition : card.team} />
+                <Jersey team={team} />
                 <span>
-                  {p.name}
+                  <PlayerName player={team.players.find((player) => player.id === p.id)} />
                   {full && !bowling && (
                     <small>
-                      {p.out ? "Bowled" : active.includes(p.id) || p.balls ? "Not out" : "Yet to bat"}
+                      {p.out ? dismissalText(card, p) : active.includes(p.id) || p.balls ? "Not out" : "Yet to bat"}
                     </small>
                   )}
                 </span>
@@ -344,6 +440,7 @@ export function MatchPanel({ score, summaries, chatPanel, tab, setTab }) {
           <Sparkles size={18} />
         </button>
       </nav>
+      {(tab === "Live" || tab === "Scorecard") && <MatchContext score={score} />}
       {tab === "Live" && (
         <>
           <PlayerTable card={current} />

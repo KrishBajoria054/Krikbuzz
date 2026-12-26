@@ -5,7 +5,9 @@ import { nextPrediction } from "../../backend/src/predictions/window.ts";
 export function applyBall(state, ball) {
   if (ball.seq <= state.lastSeq) return state;
   if (ball.seq !== state.lastSeq + 1) throw new Error("Missing delivery");
-  const balls = ball.gameNumber === state.gameNumber ? [...state.balls, ball] : [ball];
+  const sameGame = ball.gameNumber === state.gameNumber;
+  if (!sameGame && state.nextTeams) state = { ...state, teams: state.nextTeams, nextTeams: undefined };
+  const balls = sameGame ? [...state.balls, ball] : [ball];
   return { ...state, lastSeq: ball.seq, gameNumber: ball.gameNumber, balls };
 }
 

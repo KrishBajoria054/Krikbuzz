@@ -5,8 +5,7 @@ import { createServer } from "node:http";
 import { app } from "../../backend/dist/app.js";
 import { getDatabase } from "../../backend/dist/db.js";
 import { attachHub } from "../../backend/dist/live/hub.js";
-import { advance } from "../../backend/dist/cricket/matches.js";
-import { testMatch } from "../../backend/test/db/match-fixture.js";
+import { advance, testMatch } from "../../backend/test/db/match-fixture.js";
 
 process.env.CHAT_MODERATOR = "local";
 process.env.MATCH_AI = "off";
@@ -66,7 +65,19 @@ try {
     }
   }
   await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator(".match-context")).toContainText("Partnership 5 (2)");
   await button("Scorecard").click();
+  await button("Playing XIs").click();
+  await expect(dialog.locator("tbody tr")).toHaveCount(11);
+  await expect(dialog.locator("tbody tr").first()).toContainText("Abhishek Sharma");
+  await expect(dialog.locator("tbody tr").first()).toContainText("192.20");
+  await dialog.getByRole("button", { name: "Australia" }).click();
+  await expect(dialog.locator("tbody tr")).toHaveCount(11);
+  await expect(dialog).toContainText("Adam Zampa");
+  await page.setViewportSize({ width: 320, height: 844 });
+  expect(await dialog.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.locator(".totals")).toContainText("5/0");
   await button("Commentary").click();
   await page.getByLabel("Filter deliveries").selectOption("Boundaries");
@@ -74,7 +85,7 @@ try {
   await button("Live").click();
   await button("Ask the match").click();
   await button("Top scorer?").click();
-  await expect(page.locator(".answer")).toContainText("Aarav Malhotra");
+  await expect(page.locator(".answer")).toContainText("Abhishek Sharma");
   await button("Sign in").click();
   await button("New here? Create an account").click();
   await dialog.getByLabel("Name").fill("Browser Fan");

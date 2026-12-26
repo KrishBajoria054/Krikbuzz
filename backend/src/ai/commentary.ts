@@ -5,7 +5,12 @@ type Facts = Outcome & { batsman: string; bowler: string; totalRuns: number; tot
 
 const actions = new Map([[1, "a single"], [2, "two"], [3, "three"], [4, "four"], [6, "six"]]);
 
-function phrases({ batsman: bat, bowler, isWicket, extra, batRuns: runs }: Facts) {
+function phrases({ batsman: bat, bowler, isWicket, extra, batRuns: runs, dismissal }: Facts) {
+  if (isWicket && dismissal && dismissal !== "bowled") {
+    const kind = dismissal === "lbw" ? "LBW" : dismissal;
+    return ["Wicket! " + bat + " is " + kind + " off " + bowler + ".",
+      bowler + " strikes! " + bat + " is out " + kind + ".", bat + " is " + kind + "! A wicket for " + bowler + "."];
+  }
   if (isWicket) return ["Bowled! " + bowler + " dismisses " + bat + ".",
     bowler + " bowls " + bat + "!", "Wicket! " + bat + " is bowled by " + bowler + "."];
   if (extra === "wide") return ["Wide from " + bowler + ".",

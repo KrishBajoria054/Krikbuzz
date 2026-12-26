@@ -5,12 +5,11 @@ import { WebSocket } from "ws";
 import { app } from "../../dist/app.js";
 import { attachHub } from "../../dist/live/hub.js";
 import { getDatabase } from "../../dist/db.js";
-import { advance } from "../../dist/cricket/matches.js";
 import { settleOver } from "../../dist/predictions/scoring.js";
 import { startApi } from "../api.js";
 import { signup } from "./fan-fixture.js";
 import { predict } from "./prediction-fixture.js";
-import { testMatch } from "./match-fixture.js";
+import { advance, testMatch } from "./match-fixture.js";
 
 const db = getDatabase();
 after(() => db.$disconnect());

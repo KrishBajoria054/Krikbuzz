@@ -59,11 +59,12 @@ model Player {
   teamId     String @map("team_id")
   team       Team   @relation(fields: [teamId], references: [id])
   position   Int
+  lineup     Int    @default(1)
   facing     Ball[] @relation("Striker")
   supporting Ball[] @relation("NonStriker")
   bowling    Ball[] @relation("Bowler")
 
-  @@unique([teamId, position])
+  @@unique([teamId, lineup, position])
   @@map("players")
 }
 
@@ -85,6 +86,7 @@ model Match {
 }
 
 model Game {
+  lineup    Int       @default(1)
   matchId   String    @map("match_id")
   match     Match     @relation(fields: [matchId], references: [id])
   number    Int
@@ -135,6 +137,7 @@ model Ball {
   bowler       Player   @relation("Bowler", fields: [bowlerId], references: [id])
   batRuns      Int      @map("bat_runs")
   extra        Extra    @default(none)
+  dismissal    String?
   isWicket     Boolean  @default(false) @map("is_wicket")
   totalRuns    Int      @map("total_runs")
   totalWickets Int      @map("total_wickets")

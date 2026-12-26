@@ -1,8 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { getDatabase } from "../../dist/db.js";
-import { advance } from "../../dist/cricket/matches.js";
-import { testMatch } from "./match-fixture.js";
+import { advance, testMatch } from "./match-fixture.js";
 import { startApi } from "../api.js";
 import { scoreboard } from "../../../frontend/src/score.mjs";
 
