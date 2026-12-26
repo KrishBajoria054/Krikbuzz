@@ -134,7 +134,7 @@ There is no public route to grant admin privileges. For a local walkthrough, a d
 
 ## Part 4 · Live cricket engine
 
-Run `npm run db:up`, `npm run db:deploy` and `npm run dev` from `backend/` after installing dependencies. With `DATABASE_URL` configured, the API process automatically plays a delivery roughly every two seconds. Use `SIMULATOR=off npm run dev` for a read-only timer configuration. Authorized manual simulation still works.
+Run `npm run db:up`, `npm run db:deploy` and `npm run dev` from `backend/` after installing dependencies. With `DATABASE_URL` configured, the API process automatically plays a delivery roughly every 2.8 seconds. The simulator timer and PostgreSQL deadline share `deliveryIntervalMs`, leaving 200 ms for processing and scheduling within the 3-second limit. Use `SIMULATOR=off npm run dev` for a read-only timer configuration. Authorized manual simulation still works.
 
 ### Read the demo
 
@@ -243,7 +243,7 @@ The hub currently receives commits from one Node process. Additional replicas ne
 
 ### Reproduce the fan-out check
 
-Leave `npm run dev` running. In a second terminal in `backend/`, run `npm run test:live`. It opens 50 sockets to the same demo, asserts contiguous sequences for five new deliveries, checks every timestamp difference is under one second, then disconnects one fan for two deliveries and checks replay into the next live ball. The demo must be running. The test uses the database's creation timestamp and the receiving machine's clock. Synchronize clocks when testing a remote server with `npm run test:live -- https://your-host.example`.
+Leave `npm run dev` running. In a second terminal in `backend/`, run `npm run test:live`. It opens 50 sockets to the same demo, asserts contiguous sequences for five new deliveries, checks that successive deliveries are at most 3 seconds apart and each reaches every fan in under one second, then disconnects one fan for two deliveries and checks replay into the next live ball. The demo must be running. The test uses the database's creation timestamp and the receiving machine's clock. Synchronize clocks when testing a remote server with `npm run test:live -- https://your-host.example`.
 
 ## Part 6 · Predictions and leaderboard
 
@@ -341,7 +341,7 @@ Run `npm run db:deploy` before starting the updated API. Match generation and Pa
 | `MATCH_AI=hosted` | Supply `MATCH_LLM_URL` (full chat completions endpoint), `MATCH_LLM_MODEL` and optionally `MATCH_LLM_API_KEY`. Use HTTPS for remote services. HTTP is allowed on loopback. |
 | `MATCH_AI=off` | Default elsewhere. Uses factual, deterministic lines and answers without model calls. |
 
-Restart the API after changing these settings. Hosted mode sends delivery facts, innings aggregates or a supported question and verified options to the configured provider. Keep credentials on the server. The simulator runs continuously even without spectators, so budget for roughly one commentary call every two seconds, an extra call at each innings end and calls for supported fan questions. The service limits generation to six concurrent requests per process and a 4.5 second timeout per call. A missing model, timeout, overload or invalid response uses the factual fallback.
+Restart the API after changing these settings. Hosted mode sends delivery facts, innings aggregates or a supported question and verified options to the configured provider. Keep credentials on the server. The simulator runs continuously even without spectators, so budget for roughly one commentary call every 2.8 seconds, an extra call at each innings end and calls for supported fan questions. The service limits generation to six concurrent requests per process and a 4.5 second timeout per call. A missing model, timeout, overload or invalid response uses the factual fallback.
 
 A language model predicts tokens, which can be words or parts of words. A fluent sentence alone gives no guarantee that a name or number is correct. The backend builds valid wordings from cricket facts. On device, a generation schema restricts the model to those wordings. The hosted model receives the same options in the prompt. Both paths check the complete response against the options before publication. This limits linguistic variety and prevents unsupported details such as a shot direction or an invented score.
 

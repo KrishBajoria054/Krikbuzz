@@ -9,6 +9,8 @@ import { generate, runsFor, type Outcome } from "./delivery.ts";
 import { InningsState, overs, perOver, result } from "./innings.ts";
 
 const activeLineup = 2;
+// Leave 200 ms for processing and timer jitter under the 3-second demo limit.
+export const deliveryIntervalMs = 2800;
 
 type Tx = Prisma.TransactionClient;
 
@@ -176,7 +178,7 @@ export async function advance(matchId: string, mode: "timer" | "admin",
   const committed = await getDatabase().$transaction(async tx => {
     const claimed = await tx.$executeRaw`
       UPDATE matches SET last_seq = last_seq + 1,
-        next_ball_at = clock_timestamp() + interval '2 seconds'
+        next_ball_at = clock_timestamp() + ${deliveryIntervalMs} * interval '1 millisecond'
       WHERE id = ${matchId} AND (${mode === "admin"} OR next_ball_at <= clock_timestamp())
     `;
     if (!claimed) return null;

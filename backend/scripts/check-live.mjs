@@ -12,6 +12,7 @@ async function head() {
 }
 
 const clients = [];
+const created = new Map();
 let failure;
 function connect(since) {
   const url = new URL("/ws", base);
@@ -32,7 +33,9 @@ function connect(since) {
       assert.equal(ball.matchId, "demo");
       assert.equal(ball.seq, fan.cursor + 1);
       fan.cursor = ball.seq;
-      fan.arrivals.set(ball.seq, now - Date.parse(ball.createdAt));
+      const timestamp = Date.parse(ball.createdAt);
+      created.set(ball.seq, timestamp);
+      fan.arrivals.set(ball.seq, now - timestamp);
     } catch (error) {
       failure ??= error;
     }
@@ -58,6 +61,11 @@ try {
   await until(fans, end);
   const timings = [];
   for (let seq = start + 1; seq <= end; seq++) {
+    if (seq > start + 1) {
+      const gap = created.get(seq) - created.get(seq - 1);
+      console.log(`Delivery gap: ${gap} ms`);
+      assert.ok(gap <= 3000, "Demo exceeded the 3-second delivery limit");
+    }
     const delays = fans.map(fan => fan.arrivals.get(seq));
     assert.ok(delays.every(ms => Number.isFinite(ms) && ms >= 0), "Check clock sync");
     timings.push(...delays);
