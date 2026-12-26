@@ -407,6 +407,40 @@ The stadium background at `frontend/public/stadium.jpg` was generated with the b
 
 > Create a cinematic ultra-wide panoramic sports photograph for a cricket scoreboard background, aspect ratio 4:1. A grand packed Indian cricket stadium at night, viewed symmetrically from low in the stands looking across the oval. Deep midnight blue and petrol teal sky, cool white floodlight arrays blazing from the far left and right edges, soft light shafts through humid haze, detailed curving tiers of tiny cheering spectators and scattered glints of white light. A thin strip of vivid emerald outfield along the bottom. Keep the central 60% dark and calm with open sky for white score text to be added later. Frame the two floodlight clusters about 10% from each edge and one third from the top. Photorealistic, atmospheric and immersive. No graphics, lettering, logos, signage, flags or foreground figures.
 
+## Part 10B · Local Redis and Pub/Sub verification
+
+PostgreSQL holds the match history. Redis delivers notifications to connected subscribers. At this stage the API can open Redis connections, while live WebSocket events still use the in-process hub. Routing real matches through Redis and proving delivery across two API instances are separate steps.
+
+From `backend/`, after installing dependencies and creating `.env`, run
+
+```sh
+npm run redis:up
+docker compose exec -T redis redis-cli PING
+npm run test:redis
+```
+
+Expect `PONG`. Compose binds Redis to `127.0.0.1:6380` on the host, forwarding to port 6379 inside the container. A service inside this Compose network can use `redis://redis:6379`. This unauthenticated Redis instance is for local development only. Stop it with `docker compose stop redis`.
+
+To enable the two connections in the API, add `REDIS_URL=redis://127.0.0.1:6380` to `backend/.env` and restart the API. Omit the variable for the existing single-server setup. The integration test defaults to that local address and honors `REDIS_URL` when configured. Use a development instance for tests. The API's readiness endpoint still checks PostgreSQL.
+
+Each process shares a publisher and a subscriber across its fans. Keeping subscriptions on a dedicated socket separates incoming messages from outbound commands. The client retries lost connections and disables offline command queuing. [Redis Pub/Sub](https://redis.io/docs/latest/develop/pubsub/) has at-most-once delivery. A disconnected subscriber needs PostgreSQL replay to recover missed balls.
+
+### Try one publisher and two subscribers
+
+In two separate terminals, run the following command from `backend/`. Wait for both subscriptions to be acknowledged.
+
+```sh
+docker compose exec redis redis-cli SUBSCRIBE krikbuzz:check:practice
+```
+
+In a third terminal, run
+
+```sh
+docker compose exec redis redis-cli PUBLISH krikbuzz:check:practice '{"seq":101,"runs":6}'
+```
+
+With just these subscribers, the publisher reports two recipients. Both subscribers should print the same payload. Exit each subscriber with Ctrl+C. This test channel is independent of the demo. The automated test uses a unique channel, checks the actual payloads, then unsubscribes one client and verifies that only the other gets the next message.
+
 ## Tests and builds
 
 Run the following from `backend/`.
