@@ -40,8 +40,40 @@ const stems = [
   "dickhead", "bullshit", "shithead", "dumbass", "cocksucker",
 ].map(fold);
 
+// Keep the first consonant for short Hindi insults. A blanket one-edit
+// rule would also catch common cricket words and names like Pandya.
+const hindiStems = [
+  "रंडी", "रेंडी", "रन्डी", "लौड़ा", "लौड़े", "मादरचोद", "बहनचोद",
+  "भोसड़ीके", "चूतिया", "चुतिया", "हरामखोर", "हरामजादा", "भड़वा",
+].map(word => word.normalize("NFKD").replace(/\u093c/gu, ""));
+
+function hindiAbuse(text: string) {
+  if (/(?:र[ेैा]?ं[डद][िी]|र[ाेै]?न्[डद][ीि]|ल(?:[ोौ]|[वउ])[डर][ाेूु]|झां?टू|गां[डद]मार|भडु?व[ाे])/u.test(text)) return true;
+  const parts = text.match(/[\u0900-\u097f]+/gu) ?? [];
+  for (let i = 0; i < parts.length; i++) {
+    let word = "";
+    for (let j = i; j < parts.length; j++) {
+      word += parts[j];
+      if (word.length > 12) break;
+      if (word.length >= 4 && hindiStems.some(stem =>
+        word[0] === stem[0] && withinOneEdit(word, stem))) return true;
+    }
+  }
+  return false;
+}
+
+function hinglishAbuse(word: string) {
+  // Regional vowel and consonant changes, including d/r and v/w.
+  if (/^r[aeio]?n[dt](?:i|y|ie|e)(?:ya|yan|yo|yon|ka|ke|ki|baj)?$/.test(word)) return true;
+  if (/^l(?:au|ou|aw|av|o|u)[dr](?:a|e|u|ey|ya|on|o)$/.test(word)) return true;
+  if (/^(?:bh?[ao]s[dr][ia]?(?:k[aei])?|bh?[ae]d[uvw]?[ae]|jh?at[uoi]|ch[uio]t[iy]+[aey]|g[ae]nd[uoy]|haram(?:i|khor|[zj]ad[ae]))$/.test(word)) return true;
+  return /^(?:randi|rendi|lauda|laura|loda|lora|bhadwa|bhadva|harami|kamina|kamine|gandu|chutiya)(?:hai|he|ho|hu|sala|sale|ka|ke|ki)$/.test(word);
+}
+
 function blocked(word: string, single: boolean) {
-  if (words.has(word)) return true;
+  if (!single && word.length >= 6 && /^(?:mad|bhe|beh|chu|bho|haram)/.test(word)
+      && stems.some(stem => withinOneEdit(word, stem))) return true;
+  if (words.has(word) || hinglishAbuse(word)) return true;
   if (/fuck|motherfuk|be?he?ncho|madarcho|chutiy|bhosdi|bhosadi|gandmar|randike|dickhead|ashole/.test(word)) return true;
   if (/^(?:phuck|f[uoa]k|fuk(?:in|er|of|you)|fuq|fcuk|fukc|fack|fuxk|b[iy]t?ch|shyt|sht)$/.test(word)) return true;
   if (/^(?:ch[uio]t[iy]?[yae]|chu?t[iy]e|gand[uo]|b[ae]h?[ae]?nch[oau][dt]?|m[ao]d[ae]?rch[oau][dt]?|bh?o?sd[iy]?k?[ae]?)$/.test(word)) return true;
@@ -54,6 +86,8 @@ export function obviousAbuse(text: string) {
     .replace(/[0134578@$аеіосхуквυαι]/gu, char => lookalikes[char]);
   if (/\b(?:ass|sh!t|b!tch|d!ck|chut!ya)\b/.test(normalized)) return true;
   if (/\b(?:f[*#x]+k(?:er|ing|ers)|a[*#x]+hole|p[*#x]+sy|b[*#x]+ch|r[*#x]+ndi|g[*#x]+ndu|m[*#x]+c[h*#x]+[o*#x]*d|ch[*#x]+ya|b[*#x]+dke)\b/.test(normalized)) return true;
+  if (hindiAbuse(normalized)) return true;
+  if (/\b(?:r[*#x]+n[dt][iy]|l[auo*#x]+[rd*#x][aeu]|r[ae]n[*#x]+i)\b/.test(normalized)) return true;
   const hindi = normalized.replace(/[^\p{L}\p{M}]/gu, "");
   if (/(?:मादरचो[दत]|मदरचो[दत]|ब[ेै]?ह?[ेैि]?नचो[दत]|भ[ोौ]सड|च[ुू]त(?:ि?[यए]|ीय)|चूत|गां?ड[ूु]|गाण्डू|भडव[ाे]|लंड|ल[ौो]ड[ेाू]|हराम[ीजख]|कमी[नण][ाेी]|कुत्त[ेीा]|र[ंण]डी|तेरीमाँकी|तेरीमांकी|जानसेमारद[ूु]ं?गा|मरजा)/u.test(hindi)) return true;
   if (/(?:^|[^\p{L}\p{M}])साल[ेा](?![\p{L}\p{M}])/u.test(normalized)) return true;

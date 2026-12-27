@@ -33,3 +33,15 @@ test("allow ordinary cricket criticism, player names, abbreviations and scoring"
     "The pitch is slow", "What a catch!", "Shot " + "a".repeat(490),
   ]) assert.equal(obviousAbuse(text), false, text);
 });
+
+test("Hindi and Hinglish variants, masking, and split spelling", () => {
+  for (const text of [
+    "Rendi", "Kiya laura ho rha h", "r.e.n.d.i", "R3ND1", "reeendii",
+    "r*ndi", "r@ndy", "randiya", "L A U R A", "l0ra", "l*uda", "lawra",
+    "लौरा", "लौड़ा", "रेंडी", "रं डी", "भड़वा", "behen chdo", "chut iya",
+  ]) assert.equal(obviousAbuse(text), true, text);
+  for (const text of [
+    "Bhai gaali ruk kiu nhi raha", "Kiya ho rha h", "Hardik Pandya", "Rohit ready hai",
+    "Rinku Singh", "Bhai run de", "क्या खेल रहे हो", "लड़का अच्छा खेला", "कोहली ने चौका मारा",
+  ]) assert.equal(obviousAbuse(text), false, text);
+});
