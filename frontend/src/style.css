@@ -824,6 +824,48 @@ input::placeholder {
   background: var(--lilac);
   color: var(--purple);
 }
+.ask .inline {
+  gap: 5px;
+  padding: 5px 6px 5px 12px;
+}
+.ask .inline button {
+  width: 38px;
+  height: 38px;
+}
+.ask .inline .voice-mic {
+  background: transparent;
+  color: var(--purple);
+}
+.ask .inline .voice-mic:hover {
+  background: var(--lilac);
+}
+.ask .inline .voice-mic[aria-pressed="true"] {
+  color: white;
+  background: #bf2940;
+}
+.ask .inline .voice-mic:disabled {
+  opacity: .5;
+}
+.voice-hint:not(:empty) {
+  margin-top: 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+.answer-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.answer {
+  overflow-wrap: anywhere;
+}
+.answer-heading .icon {
+  flex: none;
+  color: var(--purple);
+  margin: -6px -4px -4px 0;
+}
 .prompts {
   gap: 7px;
   margin-top: 13px;

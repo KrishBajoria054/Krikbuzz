@@ -6,6 +6,9 @@ import {
   CircleHelp,
   LockKeyhole,
   MessagesSquare,
+  Mic,
+  Square,
+  Volume2,
   Send,
   Sparkles,
   Target,
@@ -14,6 +17,7 @@ import {
 } from "lucide-react";
 import { buckets } from "../../backend/src/predictions/window.ts";
 import { request, room } from "./useMatch";
+import { useVoice } from "./useVoice";
 
 export function Dialog({ title, close, children }) {
   const ref = useRef(null);
@@ -291,16 +295,24 @@ export function Ask() {
   const [question, type] = useState("");
   const [result, show] = useState(null);
   const [loading, busy] = useState(false);
-  async function ask(text) {
+  const voice = useVoice(text => ask(text, true));
+  const listening = voice.mode === "starting" || voice.mode === "listening";
+  const speaking = voice.mode === "speaking";
+  const micLabel = listening ? "Cancel voice input" : "Ask by voice";
+  const hint = useId();
+
+  async function ask(text, spoken = false) {
     const q = text.trim();
     if (!q || loading) return;
+    if (!spoken) voice.cancel();
     busy(true);
     show({ q });
     try {
       const { answer } = await request(room + "/ask", { body: { question: q } });
       show({ q, answer });
-      type("");
+      if (!spoken) type("");
     } catch (e) {
+      if (spoken && !question) type(q);
       show({ q, error: e.message });
     } finally {
       busy(false);
@@ -314,7 +326,20 @@ export function Ask() {
       </h2>
       {result && (
         <div className="answer" role="status">
-          <b>{result.q}</b>
+          <div className="answer-heading">
+            <b>{result.q}</b>
+            {voice.canSpeak && result.answer && (
+              <button
+                className="icon"
+                aria-label={speaking ? "Stop playback" : "Read answer aloud"}
+                title={speaking ? "Stop playback" : "Read answer aloud"}
+                disabled={listening}
+                onClick={() => voice.read(result.answer)}
+              >
+                {speaking ? <Square size={16} fill="currentColor" /> : <Volume2 size={19} />}
+              </button>
+            )}
+          </div>
           <p>{loading ? "Checking the scorecard…" : result.answer || result.error}</p>
         </div>
       )}
@@ -322,26 +347,48 @@ export function Ask() {
         className="inline"
         onSubmit={(e) => {
           e.preventDefault();
-          ask(question);
+          if (!listening) ask(question);
         }}
       >
         <input
           aria-label="Ask the match"
-          placeholder="Ask about this match…"
+          placeholder={listening ? "Speak now…" : "Ask the match…"}
           maxLength={300}
-          value={question}
-          disabled={loading}
-          onChange={(e) => type(e.target.value)}
+          value={listening ? voice.preview : question}
+          disabled={loading || listening}
+          onChange={(e) => {
+            if (voice.message) voice.cancel();
+            type(e.target.value);
+          }}
         />
-        <button aria-label="Ask question" disabled={loading || !question.trim()}>
+        {voice.canListen && (
+          <button
+            type="button"
+            className="voice-mic"
+            aria-label={micLabel}
+            aria-describedby={hint}
+            aria-pressed={listening}
+            title={micLabel}
+            disabled={loading}
+            onClick={voice.listen}
+          >
+            {listening ? <Square size={15} fill="currentColor" /> : <Mic size={19} />}
+          </button>
+        )}
+        <button aria-label="Ask question" disabled={loading || listening || !question.trim()}>
           <ArrowUp size={19} />
         </button>
       </form>
+      <div className="voice-hint" id={hint} role="status">
+        {voice.mode === "starting" ? "Waiting for microphone access…"
+          : listening ? "Listening… Tap stop or press Esc to cancel."
+          : voice.message || (voice.canListen && "Tap the mic to ask in English. Your browser may process audio online.")}
+      </div>
       <div className="prompts">
         {["Top scorer?", "Run rate?", "Most sixes?"].map((q) => (
           <button
             key={q}
-            disabled={loading}
+            disabled={loading || listening}
             onClick={() => ask(q === "Most sixes?" ? "Who has hit the most sixes?" : q)}
           >
             {q}

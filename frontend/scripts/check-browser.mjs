@@ -1,4 +1,5 @@
 import { chromium, expect } from "@playwright/test";
+import { checkVoice } from "./check-voice.mjs";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
@@ -88,6 +89,7 @@ try {
   await button("Ask the match").click();
   await button("Top scorer?").click();
   await expect(page.locator(".answer")).toContainText("Abhishek Sharma");
+  await checkVoice(browser, page.url());
   await button("Sign in").click();
   await button("New here? Create an account").click();
   await dialog.getByLabel("Name").fill("Browser Fan");

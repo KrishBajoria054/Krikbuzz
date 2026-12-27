@@ -592,6 +592,20 @@ Use the same browser profile and origin throughout. Ports 3000 and 5173 have sep
 
 Run `npm test` and `npm run test:browser` in `frontend/` with the Part 9 prerequisites. The browser check disconnects a temporary Chrome profile, reloads both innings, advances the isolated game through a rollover, verifies replay and session recovery, and tests an empty score store.
 
+## Part 12 · Voice Ask the match
+
+Open [Krikbuzz Live](http://127.0.0.1:3000/) online in a supported browser. Find **Ask the match**, tap the microphone and grant access if prompted. Wait for **Listening** and ask “Who is the top scorer?” or “What is the current run rate?” The field previews speech. A final transcript automatically submits one question. Tap the stop icon or press Escape to cancel. A typed draft stays intact. Use the speaker beside an answer to hear the exact response, then tap it again to stop.
+
+### From speech to a verified answer
+
+1. The frontend checks for `SpeechRecognition` or `webkitSpeechRecognition` in a secure context. The microphone starts only after a tap. Recognition uses Indian English (`en-IN`) to match the English question patterns. Browser support varies. For a deployed app, use HTTPS.
+2. An interim transcript stays in memory. Only a nonempty final question of up to 300 characters is sent to `POST /api/matches/demo/ask`. The same server code as typed questions computes statistics, checks model wording and refuses unsupported questions. Krikbuzz receives no audio. [Browser speech recognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition) may send audio to an external speech service.
+3. Recognition stops on cancellation, loss of connectivity, a hidden tab, a game change or a 20-second timeout. Late callbacks from an old session are ignored. Typing and suggested questions still work if speech input is missing or blocked. The offline scorecard keeps Ask disabled. Optional playback uses the browser’s speech synthesis feature independently of microphone support.
+
+### Verification
+
+From `frontend/`, run `npm run test:browser` with the Part 9 prerequisites. The voice checks supply simulated recognition and playback events in a temporary Chrome profile. They exercise the real interface and local API, including partial speech, duplicate final events, cancellation, permission errors, a supported question, a refusal, disconnects and text fallback. For device testing, repeat the spoken example with a physical microphone and check the transcript, speaker output and permission-denied experience.
+
 ## Tests and builds
 
 Run the following from `backend/`.
