@@ -2,6 +2,39 @@
 
 A mobile-first cricket match centre for following a simulated game, predicting the next over and discussing every ball with other fans.
 
+[Live demo](https://krikbuzz-production-9e329ace.up.railway.app) · [Architecture and data model](ARCHITECTURE.md) · [Environment example](backend/.env.example) · [Local setup](#local-setup)
+
+## Reviewer guide
+
+### Test logins
+
+- **Guest** Open the live demo in a private window. Scores, chat history, rankings and Ask the Match are public.
+- **Fan** Choose Sign up and enter a unique email, display name and password of at least eight characters. Sign out and use that same email and password to test login. Use the same account in another window to test duplicate picks. There is no shared production password.
+- **Admin** A fan calling the simulation endpoint receives 403. The local role setup below explains how to promote a test account in your own database. Production admin credentials are private.
+
+### Feature status
+
+| Area | Status and evidence |
+| --- | --- |
+| M1–M2 | Bearer sessions, role checks, persisted ball sequence and legal-ball scoring implemented. |
+| M3 and G1 | Railway runs two API replicas and one worker. The public 50-client check split 22/28, received 250/250 updates, measured 529 ms maximum latency and replayed two missed deliveries across replicas. |
+| M4–M5 | Prediction locking, settlement, rankings, moderated chat and shared chat limits implemented. Moderation uses Toxic-BERT and rules. Some abusive variants may escape detection. |
+| M6 | Partial. Gemini selects grounded wording. Commentary can reuse a template or fall back to rules. Fresh inference on every ball is not guaranteed. |
+| M7 and bonus | Mobile UI and offline reload tested in Chrome. Voice depends on browser support. Wicket alerts require opt-in on the deployed origin. |
+| G2 | A closing ball can carry a recap with three highlights. Model availability determines whether verified fallback text is used. |
+
+### AI usage log
+
+| Use | Tool and verification |
+| --- | --- |
+| Development | Codex assisted implementation, debugging, tests, documentation and Railway deployment. Checks included isolated database tests, browser tests and public WebSocket replay. |
+| Artwork | ImageGen generated the stadium backdrop. |
+| Commentary and summaries | Gemini 3.1 Flash-Lite selects IDs from approved options. The server inserts the real score and players. Both model and fallback responses were observed for live balls. |
+| Ask the Match | The server computes valid answers from stored data before Gemini selection. Unsupported questions are refused. Tests reject fabricated model responses. |
+| Chat | The deployed API uses local Toxic-BERT with English, Hindi and Hinglish rules. Automated tests cover rejection before storage or broadcast. |
+
+For a quick full-stack local run, create the backend environment file as described below, install frontend dependencies with `npm ci --prefix frontend` from the repository root, and run `npm run build --prefix frontend`. Complete the database and chat setup below and open [the local app](http://localhost:3000/). For production, set `KRIKBUZZ_ROLE=api` on the web replicas and `KRIKBUZZ_ROLE=worker` on the separate worker. Both need the same PostgreSQL, Redis, Gemini and push configuration. The API container applies migrations on startup.
+
 ## Current scope
 
 The Express API provides health and readiness checks, signup, login, profile lookup, logout and fan/admin access checks. The looping demo supports REST and ordered WebSocket replay. Fans can predict the next over, follow the live leaderboard and join moderated match chat. The match feed includes ball commentary, three-highlight innings recaps and a public question endpoint.
