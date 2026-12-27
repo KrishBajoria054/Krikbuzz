@@ -4,7 +4,7 @@ import { obviousAbuse } from "../dist/chat/abuse.js";
 
 test("block profanity, slurs, abusive shorthand and threats across scripts", () => {
   for (const text of [
-    "BC", "m.c.", "BKL", "bsdk", "teri maa ki", "gandu", "Chutiyapa",
+    "Maa ki ankh", "maaki aankh", "m@@ k1 a.n.k.h", "माँ की आँख", "BC", "m.c.", "BKL", "bsdk", "teri maa ki", "gandu", "Chutiyapa",
     "tu behen chod", "saale kamine", "bhadwe", "haramzaade", "r@ndi", "l@ude",
     "मादर चोद", "भोसड़ी के", "चु ति या", "बहनचोद", "गांडू", "कुत्ते", "हरामी",
     "तुम्हें जान से मार दूंगा", "jaan se maar dungi", "kill urself", "I'll kill you",
@@ -24,7 +24,7 @@ test("block camouflage, short misspellings and one-edit variants of longer insul
 
 test("allow ordinary cricket criticism, player names, abbreviations and scoring", () => {
   for (const text of [
-    "What a killer yorker!", "India will win", "What a shot", "Duck! Ducking the bouncer",
+    "What a killer yorker!", "Maa ki favourite team India hai", "India will win", "What a shot", "Duck! Ducking the bouncer",
     "That was a terrible over", "Tough pitch for batting", "A whole over for just 1 run",
     "Class act, classic cover drive", "Hardik Pandya, Buttler and Rishabh Pant",
     "Quinton de Kock", "Ben Stokes", "BCCI and MCC", "MCG", "Pakistan need 6 off 3",

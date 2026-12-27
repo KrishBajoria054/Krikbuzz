@@ -145,6 +145,11 @@ export function WicketAlerts({ connected, last }) {
           <div className="wicket-settings">
             <p>Get the dismissed batter and updated score on this device, even with the match tab closed.</p>
             <p>This demo runs continuously. Alerts can be frequent and continue into the next game until you turn them off.</p>
+            {!unavailable && settings && !notice && !error && (
+              <p role="status">{device
+                ? "Alerts are on for this browser. Test a notification below."
+                : "Alerts are off here. Turn them on and select Allow when prompted."}</p>
+            )}
             {unavailable && <p role="status">{unavailable}</p>}
             {error && <p role="alert">{error}</p>}
             {notice && <p role="status">{notice}</p>}

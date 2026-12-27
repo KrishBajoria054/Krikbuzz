@@ -57,6 +57,9 @@ export function obviousAbuse(text: string) {
   const hindi = normalized.replace(/[^\p{L}\p{M}]/gu, "");
   if (/(?:मादरचो[दत]|मदरचो[दत]|ब[ेै]?ह?[ेैि]?नचो[दत]|भ[ोौ]सड|च[ुू]त(?:ि?[यए]|ीय)|चूत|गां?ड[ूु]|गाण्डू|भडव[ाे]|लंड|ल[ौो]ड[ेाू]|हराम[ीजख]|कमी[नण][ाेी]|कुत्त[ेीा]|र[ंण]डी|तेरीमाँकी|तेरीमांकी|जानसेमारद[ूु]ं?गा|मरजा)/u.test(hindi)) return true;
   if (/(?:^|[^\p{L}\p{M}])साल[ेा](?![\p{L}\p{M}])/u.test(normalized)) return true;
+  // Match the complete insult, leaving ordinary references to family alone.
+  if (/(?:माँ|मां|मा)कीआ[ँं]?ख/u.test(hindi)) return true;
+  if (/(?:^|[^a-z])m[\W_]*a+[\W_]*k[\W_]*(?:i+|ee+)[\W_]*a+[\W_]*n+[\W_]*k+[\W_]*h*(?![a-z])/u.test(normalized)) return true;
   const compact = normalized.replace(/[^a-z]/g, "");
   if (/kilyourself|kilurself|godie|i(?:wil|l)(?:kilyou|murderyou|rapeyou)|hopeyoudie|jansemardung[ai]|marjao|tumarja/.test(fold(compact))) return true;
 
