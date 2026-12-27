@@ -28,6 +28,8 @@
     "test:db": "npm run build && node --test test/db/*.test.js",
     "test:redis": "npm run build && node --test test/redis/*.test.js",
     "test:ai": "node scripts/check-ai.mjs",
+    "ai:probe": "node scripts/probe-ai.mjs",
+    "ai:coverage": "node scripts/ai-coverage.mjs",
     "test:live:proxy": "node scripts/check-live.mjs --proxy",
     "test:live:multi": "node scripts/check-live.mjs --multi",
     "test:live": "node scripts/check-live.mjs",

@@ -1,8 +1,10 @@
 import "dotenv/config";
+import { validateProviders } from "./ai/provider.ts";
 import { attachHub } from "./live/hub.ts";
 import { matchEvents } from "./redis/events.ts";
 import { app, monitor } from "./app.ts";
 
+validateProviders();
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
   throw new Error("PORT must be an integer from 1 to 65535");

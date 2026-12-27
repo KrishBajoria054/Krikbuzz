@@ -55,7 +55,7 @@ export async function summarize(ball: Ball, period: Period, model: Generate = ge
   const choices = options.map(lines => lines.join(" "));
   const text = await model(
     "Write a short innings recap with exactly three highlights. Prioritize the decisive scoring and bowling facts.",
-    JSON.stringify({ score, fours, sixes, extras, dots, batting, bowling, result }), choices,
+    JSON.stringify({ score, fours, sixes, extras, dots, batting, bowling, result }), choices, "summary",
   );
   const index = text ? choices.indexOf(text) : -1;
   const [summary, ...highlights] = options[Math.max(0, index)];

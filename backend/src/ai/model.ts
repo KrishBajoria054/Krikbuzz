@@ -1,53 +1,34 @@
-import { execFile } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { select, type Task } from "./provider.ts";
 
-export type Generate = (instructions: string, prompt: string, choices: string[]) => Promise<string | null>;
+export type Generate = (instructions: string, prompt: string, choices: string[],
+  task?: Exclude<Task, "moderation">) => Promise<string | null>;
 
-function apple(instructions: string, prompt: string, choices: string[]) {
-  const path = fileURLToPath(new URL("../../.models/match-model", import.meta.url));
-  return new Promise<string | null>(resolve => {
-    const child = execFile(path, [], { timeout: 4500, maxBuffer: 8192, env: { HOME: process.env.HOME } },
-      (error, stdout) => resolve(error ? null : stdout.trim()));
-    child.stdin?.on("error", () => resolve(null));
-    child.stdin?.end(JSON.stringify({ instructions, prompt, choices }));
-  });
+export function matchProvider() {
+  return process.env.MATCH_AI ?? (process.platform === "darwin" ? "apple" : "off");
 }
 
-async function hosted(instructions: string, prompt: string) {
-  const { MATCH_LLM_URL, MATCH_LLM_MODEL, MATCH_LLM_API_KEY } = process.env;
-  if (!MATCH_LLM_URL || !MATCH_LLM_MODEL) return null;
-  const url = new URL(MATCH_LLM_URL);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" &&
-      ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname))) return null;
-  const headers = new Headers({ "Content-Type": "application/json" });
-  if (MATCH_LLM_API_KEY) headers.set("Authorization", "Bearer " + MATCH_LLM_API_KEY);
-  const response = await fetch(url, {
-    method: "POST", headers, signal: AbortSignal.timeout(4500), redirect: "error",
-    body: JSON.stringify({
-      model: MATCH_LLM_MODEL, max_tokens: 160, temperature: 0.3,
-      messages: [{ role: "system", content: instructions }, { role: "user", content: prompt }],
-    }),
-  });
-  if (!response.ok) return null;
-  const content = (await response.json()).choices?.[0]?.message?.content;
-  return typeof content === "string" ? content.trim() : null;
-}
-
-// Only an explicit opt-in may send match data to a remote service.
+// The scorer owns all text, names and numbers. Apple and Groq only have to
+// produce a short label, even for a four-sentence recap.
 let busy = 0;
-export const generate: Generate = async (instructions, prompt, choices) => {
-  if (busy >= 6) return null;
+export const generate: Generate = async (instructions, prompt, choices, task = "commentary") => {
+  const provider = matchProvider();
+  if (busy >= 6 || !choices.length || provider === "off") return null;
   busy++;
   try {
-    const provider = process.env.MATCH_AI ?? (process.platform === "darwin" ? "apple" : "off");
-    if (provider === "apple") return await apple(instructions, prompt, choices);
-    if (provider === "hosted") return await hosted(
-      instructions + " Reply with a single verbatim choice without quotes or extra text.",
-      JSON.stringify({ prompt, choices }),
-    );
-    return null;
-  } catch {
-    return null;
+    if (provider === "hosted") {
+      return await select("hosted", {
+        task, instructions: instructions + " Reply with a single verbatim choice without quotes or extra text.",
+        prompt: JSON.stringify({ prompt, choices }), choices,
+      });
+    }
+    if (provider !== "apple" && provider !== "groq") return null;
+    const labels = choices.map((_, index) => String(index + 1));
+    const options = Object.fromEntries(choices.map((line, index) => [labels[index], line]));
+    const selected = await select(provider, {
+      task, instructions: instructions + " Choose a single option ID. Never write the line yourself.",
+      prompt: JSON.stringify({ facts: prompt, options }), choices: labels,
+    });
+    return selected === null ? null : choices[labels.indexOf(selected)];
   } finally {
     busy--;
   }

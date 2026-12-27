@@ -1,7 +1,9 @@
 import "dotenv/config";
+import { validateProviders } from "./ai/provider.ts";
 import { startJobs } from "./jobs.ts";
 import { matchEvents } from "./redis/events.ts";
 
+validateProviders();
 if (!process.env.DATABASE_URL || !process.env.REDIS_URL) {
   throw new Error("The standalone worker needs DATABASE_URL and REDIS_URL");
 }

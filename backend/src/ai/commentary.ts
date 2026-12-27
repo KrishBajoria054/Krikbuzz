@@ -33,17 +33,24 @@ export function immediate(ball: Facts) {
   return phrases(ball)[0];
 }
 
-export async function compose(ball: Facts, model: Generate = generate) {
+function wordings(ball: Facts) {
   const score = ball.totalRuns + "/" + ball.totalWickets;
   const plays = phrases(ball);
   const endings = ["The score is " + score + ".", "That makes it " + score + ".", score + "."];
   const choices = plays.flatMap((play, i) =>
     [0, 1].map(j => play + " " + endings[(i + j) % endings.length]));
+  return { score, choices, delivery: plays[0] };
+}
+
+export async function compose(ball: Facts, model: Generate = generate) {
+  // The choice only depends on the event and score. Keep player names out
+  // of inference and render them from the very same template after selection.
+  const { delivery, score, choices } = wordings({ ...ball, batsman: "Batter", bowler: "Bowler" });
   const line = await model(
     "Compose one lively cricket commentary line using only this delivery and the allowed wording.",
-    JSON.stringify({ delivery: plays[0], score }), choices,
+    JSON.stringify({ delivery, score }), choices,
   );
-  // Check the complete line, including names, event and score.
-  if (line && choices.includes(line)) return { commentary: line, commentarySource: "model" };
+  const index = line ? choices.indexOf(line) : -1;
+  if (index >= 0) return { commentary: wordings(ball).choices[index], commentarySource: "model" };
   return { commentary: immediate(ball), commentarySource: "fallback" };
 }

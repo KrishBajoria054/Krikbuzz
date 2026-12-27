@@ -29,6 +29,22 @@ test("a delivery supplies every fact, including extras and wickets", async () =>
   }
 });
 
+test("commentary selects an anonymous template and restores the exact stored players", async () => {
+  for (const [batRuns, isWicket, totalRuns] of [[0, true, 166], [1, false, 168], [2, false, 170]]) {
+    const result = await compose({
+      ...ball, batRuns, isWicket, dismissal: isWicket ? "caught" : null, totalRuns, totalWickets: 4,
+    }, async (_, prompt, choices) => {
+      assert.doesNotMatch(JSON.stringify({ prompt, choices }), /Aarav|Jack/);
+      assert.ok(choices.every(line => line.includes(totalRuns + "/4")));
+      return choices.at(-1);
+    });
+    assert.equal(result.commentarySource, "model");
+    assert.match(result.commentary, /Aarav/);
+    assert.match(result.commentary, /Jack/);
+    assert.doesNotMatch(result.commentary, /Batter|Bowler/);
+  }
+});
+
 test("hosted mode uses the configured endpoint and ignores ungrounded text", async t => {
   let answer;
   const server = createServer(async (req, res) => {

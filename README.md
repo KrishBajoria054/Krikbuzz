@@ -331,7 +331,7 @@ async function sendChat(token, text) {
 
 **Local default.** Run `npm run chat:setup` once from `backend/` with curl installed. It downloads about 113 MiB of [quantized Toxic-BERT](https://huggingface.co/Xenova/toxic-bert) from a pinned revision, verifies SHA-256 digests and caches the files under the ignored `.models/` directory. Repeating the command verifies the cache. The first eligible post loads the classifier into memory. Chat text stays on the backend. A score of at least 0.5 on any toxicity label blocks a post. The classifier mainly understands English. Additional rules cover some common Hindi and Hinglish abuse. Sarcasm, spelling variations and heated cricket criticism can be misclassified. For example, “What a stupid shot” was flagged during local testing.
 
-**LLM option.** To use an OpenAI-compatible chat completions service, set `CHAT_MODERATOR=llm`, `CHAT_LLM_URL` (full endpoint), `CHAT_LLM_MODEL` and, if required, `CHAT_LLM_API_KEY` in `backend/.env`, then restart the API. This mode skips the local model download. The provider receives the moderation instructions and submitted text. Keep the key server-side. Remote requests require HTTPS, with HTTP allowed on loopback for local development. The model must respond with exactly `ALLOW` or `BLOCK`. Requests time out after five seconds. Both modes limit active checks to twelve per process. Score delivery has no dependency on a moderation verdict.
+**LLM option.** To use an OpenAI-compatible chat completions service, set `CHAT_MODERATOR=llm`, `CHAT_LLM_URL` (full endpoint), `CHAT_LLM_MODEL` and, if required, `CHAT_LLM_API_KEY` in `backend/.env`, then restart the API. This mode skips the local model download. The provider receives the moderation instructions and submitted text. Keep the key server-side. Remote requests require HTTPS, with HTTP allowed on loopback for local development. The model must respond with exactly `ALLOW` or `BLOCK`. Requests time out after five seconds. All modes limit active checks to twelve per process. See Part 14D for the Groq preset and hybrid on-device moderation. Score delivery has no dependency on a moderation verdict.
 
 ## Part 8 · Commentary, match questions and innings recaps
 
@@ -342,12 +342,13 @@ Run `npm run db:deploy` before starting the updated API. Match generation and Pa
 | Setting in `backend/.env` | Setup and behavior |
 | --- | --- |
 | `MATCH_AI=apple` | Default on macOS. Run `npm run ai:setup` with Swift and the FoundationModels framework available. This compiles an ignored helper in `.models/`. It uses the on-device language model if available. |
+| `MATCH_AI=groq` | Use the strict Groq preset in Part 14D. A server-side `GROQ_API_KEY` is required. |
 | `MATCH_AI=hosted` | Supply `MATCH_LLM_URL` (full chat completions endpoint), `MATCH_LLM_MODEL` and optionally `MATCH_LLM_API_KEY`. Use HTTPS for remote services. HTTP is allowed on loopback. |
 | `MATCH_AI=off` | Default elsewhere. Uses factual, deterministic lines and answers without model calls. |
 
-Restart the API and worker after changing these settings. Hosted mode sends delivery facts, innings aggregates or a supported question and verified options to the configured provider. Keep credentials on the server. The simulator runs continuously even without spectators, so budget for roughly one commentary call every 2.8 seconds, an extra call at each innings end and calls for supported fan questions. The service limits generation to six concurrent requests per process and a 4.5 second timeout per call. A missing model, timeout, overload or invalid response uses the factual fallback.
+Restart the API and worker after changing these settings. Hosted mode sends delivery facts, innings aggregates or a supported question and verified options to the configured provider. Keep credentials on the server. The simulator runs continuously even without spectators, so budget for roughly one commentary call every 2.8 seconds, an extra call at each innings end and calls for supported fan questions. The service limits generation to six concurrent requests per process and a 4.5 second timeout per call. A missing configured key or invalid endpoint stops startup. At runtime, timeout, overload or invalid output can lead to factual fallback after the retry policy described in Part 14D.
 
-A language model predicts tokens, which can be words or parts of words. A fluent sentence alone gives no guarantee that a name or number is correct. The backend builds valid wordings from cricket facts. On device, a generation schema restricts the model to those wordings. The hosted model receives the same options in the prompt. Both paths check the complete response against the options before publication. This limits linguistic variety and prevents unsupported details such as a shot direction or an invented score.
+A language model predicts tokens, which can be words or parts of words. A fluent sentence alone gives no guarantee that a name or number is correct. The backend builds valid wordings from cricket facts. The Apple and Groq adapters constrain the model to the IDs of those options. The generic hosted adapter requests one verbatim choice. Every path checks the resulting text against the verified options before publication. This limits linguistic variety and prevents unsupported details such as a shot direction or an invented score.
 
 ### Follow a delivery
 
@@ -694,6 +695,61 @@ npm run test:cadence -- 86400
 ```
 
 The launcher test uses an isolated match. It stops the active child roughly 200 ms before a due delivery, first gracefully and then abruptly, and checks promotion, sequence continuity and timing on the same socket. The cadence monitor measures one observer. Use the separate 50-client proxy check for fan-out.
+
+## Part 14D · Production AI configuration
+
+### Provider decision
+
+The Apple helper uses a system framework on supported Macs. A Linux server cannot run that helper. The server supports a Groq preset with strict JSON selection and the existing generic chat completions adapter. Hosted calls require explicit opt-in. No cloud key belongs in Git, Vite configuration, a browser or a chat message.
+
+An always-running match at 2.8 seconds per ball needs about **21.4 requests per minute**, **30,857 per day** or **925,714 per 30 days** for commentary alone. The [Groq free quota](https://console.groq.com/docs/rate-limits) listed for GPT-OSS 20B at review was 10 requests per minute and 100 per day. Check the project's actual limits before enabling hosted simulation. Budget for bursts, retries and interactive calls, and set a provider spending limit.
+
+| Option | USD per million input / output tokens | Illustrative 30-day commentary cost |
+| --- | --- | ---: |
+| [Groq GPT-OSS 20B](https://console.groq.com/docs/models) | $0.17 / $0.36 | $57.21 |
+| [Gemini 3.1 Flash-Lite](https://aistudio.google.com/docs/pricing#gemini-3.1-flash-lite) | $0.25 / $1.50 | $111.09 |
+
+These estimates assume 300 input and 30 billable output tokens per call. For example, Groq costs approximately 0.925714 × (300 × $0.17 + 30 × $0.36). Reasoning tokens, prompt size, failed requests and retries can change the bill. This excludes recaps, supported questions, moderation, hosting and tax. Recheck rates before deployment. The Groq preset uses [strict structured output](https://console.groq.com/docs/structured-outputs) with [low reasoning effort](https://console.groq.com/docs/reasoning). Gemini is a comparison option with an [OpenAI-compatible endpoint](https://aistudio.google.com/docs/openai), without a verified preset in this project.
+
+### Configure the backend
+
+For local development on a supported Mac, run `npm run ai:setup` and `npm run chat:setup` from `backend/`. Use `MATCH_AI=apple` and `CHAT_MODERATOR=hybrid` for a local LLM alongside the classifier. Without an explicit moderator, the classifier and abuse rules remain the local default. On other platforms the default match mode is `off`, which serves factual fallback and does not meet the per-ball LLM requirement.
+
+For Groq, set these variables on the intended processes. Supply the key through a server-side secret manager or the ignored development environment file.
+
+```dotenv
+MATCH_AI=groq
+CHAT_MODERATOR=groq
+GROQ_API_KEY=<server-side-secret>
+AI_USAGE_LOG=1
+```
+
+The match switch enables commentary, recaps and supported questions. The moderation switch separately enables sending submitted chat text. Both switches use `openai/gpt-oss-20b` on the fixed Groq HTTPS endpoint. Generic endpoints receive only their own configured credentials. No mode forwards user IDs, emails, sessions or push subscriptions as extra context. Free-text questions and messages can still contain personal information. Inform users before enabling hosted processing.
+
+### What the model can decide
+
+1. Commentary options use the current delivery, with role labels in place of player names. The server renders the selected template with the exact stored players. Questions use one scorecard snapshot and recaps use the closing innings. Those tasks can include player names. Unsupported questions return a refusal without a model call. In the preset, the model chooses a short ID. The server resolves it to its own exact wording. A made-up name, number or extra field fails validation. This limits stylistic variety.
+2. The initial ball is immediate. A background commentary or summary job can retry once after 150–299 ms on timeout, temporary failure or invalid output. Both attempts fit inside the existing 30-second lease. Each match call has a 4.5-second timeout. Retry does not replay the delivery. The final source remains `fallback` if neither attempt yields a verified choice. A model outage can therefore still prevent full AI coverage.
+3. Questions and moderation use one attempt. HTTP 429 or a 503 with `Retry-After` pauses that endpoint and model in the current process. The default cooldown is five seconds if the header cannot be used. Quota is shared at the provider, so check usage across processes. Permanent credential failures receive no immediate retry.
+4. Moderation screens obvious abuse first. In hosted modes only a validated `ALLOW` can pass. A `BLOCK` returns 422, and an unavailable or invalid hosted verdict returns 503. Hybrid mode requires the local classifier to approve the message. Apple can veto that approval. If Apple cannot classify a message, the local classifier's verdict stands. The language fixtures cover a small sample of dialects and contexts.
+
+### Verification and monitoring
+
+From `backend/`, build after configuration changes and restart the API and worker. Run the probe before enabling continuous hosted traffic. It uses synthetic text, makes real requests to the configured providers and may incur charges.
+
+```sh
+npm run build
+npm run ai:probe
+npm run test:ai
+npm run ai:coverage -- 100
+```
+
+- `ai:probe` checks synthetic commentary, a known scorer, refusal and English, Hindi and Hinglish moderation fixtures without creating accounts or posting to chat. Check the reported moderation failure count for classifier-only decisions in hybrid mode.
+- `test:ai` checks a live model patch against replay, score Q&A, refusal and recent recaps. A single successful model call cannot establish continuous coverage.
+- `ai:coverage` reads PostgreSQL for the latest 1–10,000 deliveries of the configured match. It reports model, fallback, unlabelled and pending counts, recap sources and the oldest pending age across the match. It exits unsuccessfully on empty history, fallback, unlabelled history or a pending job older than 30 seconds. A fresh pending line is still unresolved. For a closed window, pass a final sequence as well. For example, `npm run ai:coverage -- 100 67500` checks sequences 67,401–67,500 and also fails on missing or pending deliveries in that range.
+- With `AI_USAGE_LOG=1`, processes log cumulative counters every 25 completed selections per provider and task. They include elapsed time, retries, failure categories and provider-reported input and output tokens. Counters reset on restart. Unmetered calls, local moderation rules, concurrency skips and refusals are outside token totals. Use provider invoices for billing. Logs omit prompts, response bodies and credentials.
+
+The automated provider tests use simulated Groq responses and a loopback chat completions server. In staging, repeat the probe with an authorized key, verify the quota and observe complete innings before making a hosted availability claim.
 
 ## Tests and builds
 
