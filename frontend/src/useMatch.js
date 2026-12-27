@@ -94,10 +94,13 @@ export function useMatch() {
         const previous = latest.current;
         let catchingUp = previous?.id === snapshot.id && previous.lastSeq < snapshot.lastSeq;
         if (!catchingUp) display(snapshot);
+        let connection;
         stop = followMatch({
           baseUrl: location.origin,
           matchId: snapshot.id,
           since: catchingUp ? previous.lastSeq : snapshot.lastSeq,
+          liveClock: snapshot.liveClock,
+          lastCreatedAt: (catchingUp ? previous : snapshot).balls.at(-1)?.createdAt,
           onBall: (ball) => {
             if (catchingUp) {
               // followMatch verifies every sequence. Avoid rewriting IndexedDB
@@ -105,7 +108,7 @@ export function useMatch() {
               if (ball.seq < snapshot.lastSeq) return;
               catchingUp = false;
               display(snapshot);
-              setStatus("connected");
+              setStatus(connection);
             } else {
               display(applyBall(latest.current, ball));
             }
@@ -125,6 +128,7 @@ export function useMatch() {
             if (signal.aborted) return;
             if (next.endsWith("-unavailable")) setWarning(next.split("-")[0] + " history");
             else {
+              connection = next;
               if (next === "connected") setWarning("");
               setStatus(next === "connected" && catchingUp ? "reconnecting" : next);
             }

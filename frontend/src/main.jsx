@@ -189,7 +189,7 @@ function App() {
         )}
         {score ? (
           <>
-            <ScoreBanner score={score} connected={connected} />
+            <ScoreBanner score={score} connected={connected} delayed={status === "stale"} />
             <div className={readOnly ? "layout read-only" : "layout"}>
               <MatchPanel
                 {...{ score, setTab, summaries, readOnly }}

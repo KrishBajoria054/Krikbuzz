@@ -1,6 +1,6 @@
 // Start with the lastSeq from the displayed scoreboard. onBall must apply its
 // update synchronously. A retry resumes after the last successfully applied ball.
-export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, onChat, onCommentary, onSummary, onState = () => {} }) {
+export function followMatch({ baseUrl, matchId, since, liveClock, lastCreatedAt, onBall, onLeaderboard, onChat, onCommentary, onSummary, onState = () => {} }) {
   const url = new URL("/ws", baseUrl);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   url.searchParams.set("matchId", matchId);
@@ -9,6 +9,27 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
   let delay = 250;
   let retry;
   let socket;
+  let timer;
+  let stale = false;
+  const started = performance.now();
+
+  // Only a new score can restore freshness. Reopening a socket, a chat message
+  // or replaying an old ball must not turn a delayed score green.
+  function checkAge(opening = false) {
+    clearTimeout(timer);
+    if (!liveClock) {
+      if (opening) onState("connected");
+      return;
+    }
+    const timestamp = Date.parse(lastCreatedAt);
+    const last = Number.isFinite(timestamp) ? timestamp : liveClock.now;
+    const age = liveClock.now + (performance.now() - started) - last;
+    const remaining = liveClock.staleMs - Math.max(0, age);
+    const delayed = remaining <= 0;
+    if (opening || delayed !== stale) onState(delayed ? "stale" : "connected");
+    stale = delayed;
+    if (!delayed) timer = setTimeout(checkAge, Math.ceil(remaining));
+  }
 
   // Snapshots do not consume ball sequences. Wait for the corresponding score,
   // and discard older snapshots if a reconnect fetch races a newer live update.
@@ -59,7 +80,8 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
     url.searchParams.set("since", String(cursor));
     socket = new WebSocket(url);
     socket.onopen = () => {
-      onState("connected");
+      if (stopped) return;
+      checkAge(true);
       if ((onCommentary || onSummary) && cursor > 0) {
         const path = "/api/matches/" + encodeURIComponent(matchId) + "/analysis?through=" + cursor;
         fetch(new URL(path, baseUrl))
@@ -98,6 +120,13 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
       if (stopped || socket.readyState !== WebSocket.OPEN) return;
       try {
         const ball = JSON.parse(event.data);
+        if (ball.type === "sync" && ball.matchId === matchId && ball.through <= cursor) {
+          showChat(ball.messages);
+          showBoard(ball.board);
+          ball.updates.forEach(showCommentary);
+          ball.summaries.forEach(showSummary);
+          return;
+        }
         if (ball.type === "commentary") {
           showCommentary(ball);
           return;
@@ -117,6 +146,8 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
         }
         onBall(ball);
         cursor = ball.seq;
+        lastCreatedAt = ball.createdAt;
+        checkAge();
         if (ball.inningsSummary) showSummary(ball.inningsSummary);
         if (pending) showBoard();
         delay = 250;
@@ -125,6 +156,7 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
       }
     };
     socket.onclose = event => {
+      clearTimeout(timer);
       if (stopped) return;
       if (event.code === 1008) {
         onState("rejected");
@@ -140,6 +172,7 @@ export function followMatch({ baseUrl, matchId, since, onBall, onLeaderboard, on
   connect();
   return () => {
     stopped = true;
+    clearTimeout(timer);
     clearTimeout(retry);
     socket.close();
   };

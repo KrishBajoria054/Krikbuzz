@@ -31,6 +31,12 @@ export function subscribe(socket: WebSocket, id: string, since: number, read: Re
   let through = since;
   let replaying = false;
 
+  let pendingSync: Frame | undefined;
+  function receiveSync(frame: Frame) {
+    if (frame.seq > cursor) pendingSync = frame;
+    else write(frame.text);
+  }
+
   let pendingBoard: Frame | undefined;
   let latestBoard = -1;
 
@@ -72,6 +78,10 @@ export function subscribe(socket: WebSocket, id: string, since: number, read: Re
     if (annotation) {
       annotations.delete(cursor);
       if (!write(annotation)) return false;
+    }
+    if (pendingSync && pendingSync.seq <= cursor) {
+      if (!write(pendingSync.text)) return false;
+      pendingSync = undefined;
     }
     if (!pendingBoard || pendingBoard.seq > cursor) return true;
     const board = pendingBoard;
@@ -116,13 +126,21 @@ export function subscribe(socket: WebSocket, id: string, since: number, read: Re
     }
   }
 
-  function receive(frame: Frame) {
-    if (socket.readyState !== WebSocket.OPEN || frame.seq <= cursor) return;
-    through = Math.max(through, frame.seq);
-    if (replaying) return;
-    if (frame.seq === cursor + 1) send(frame);
-    else void replay(); // Recover a gap, even if commit callbacks ran out of order.
+  // A database watermark can reveal a missed last ball even when no new
+  // broadcast arrives. Join the existing replay instead of racing a second one.
+  function catchUp(seq: number) {
+    if (seq <= cursor || socket.readyState !== WebSocket.OPEN) return false;
+    through = Math.max(through, seq);
+    if (replaying) return false;
+    void replay();
+    return true;
   }
 
-  return { receive, receiveBoard, receiveChat: write, receiveAnalysis, replay };
+  function receive(frame: Frame) {
+    if (socket.readyState !== WebSocket.OPEN || frame.seq <= cursor) return;
+    if (replaying || frame.seq !== cursor + 1) return catchUp(frame.seq);
+    send(frame);
+  }
+
+  return { receive, receiveBoard, receiveChat: write, receiveAnalysis, receiveSync, catchUp, replay };
 }

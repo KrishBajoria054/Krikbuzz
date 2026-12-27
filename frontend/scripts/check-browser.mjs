@@ -203,9 +203,30 @@ try {
   await expect(page.locator(".live-tag")).toHaveText("Live");
   await expect(page.locator(".runs")).toContainText("1/0");
   await checkPush(browser, page.url(), id);
+
+  // Enable the automatic-match clock only for this drill. No worker is running.
+  process.env.SIMULATOR_MATCH_ID = id;
+  process.env.SIMULATOR = "on";
+  await play(0);
+  await page.reload();
+  await expect(page.locator(".live-tag")).toHaveText("Live");
+  const beforeDelay = await page.locator(".runs").textContent();
+  await page.evaluate(() => { window.beforeDelay = window.scoreSocket; });
+  await expect(page.locator(".live-tag")).toHaveText("Delayed", { timeout: 9000 });
+  await expect(page.getByRole("status").filter({ hasText: "Score updates delayed" })).toBeVisible();
+  await expect(page.locator(".runs")).toHaveText(beforeDelay);
+  await expect(button("Browser Fan")).toBeDisabled();
+  await page.evaluate(() => window.scoreSocket.close());
+  await expect.poll(() => page.evaluate(() => window.scoreSocket !== window.beforeDelay &&
+    window.scoreSocket.readyState === WebSocket.OPEN)).toBe(true);
+  await expect(page.locator(".live-tag")).toHaveText("Delayed");
+  await play(0.4);
+  await expect(page.locator(".live-tag")).toHaveText("Live");
+  await expect(page.locator(".runs")).toContainText("2/2");
+  await expect(button("Browser Fan")).toBeEnabled();
   expect(errors).toEqual([]);
   console.log(
-    "Passed initial failure, reconnect, layout, score, commentary, Q&A, auth, prediction, ranking, chat, theme, offline reload, session recovery and game rollover.",
+    "Passed initial failure, reconnect, layout, score, commentary, Q&A, auth, prediction, ranking, chat, theme, offline reload, session recovery, game rollover and delayed-score recovery.",
   );
 } finally {
   for (const fn of cleanup.reverse()) await fn();

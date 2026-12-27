@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { attachHub } from "./live/hub.ts";
 import { matchEvents } from "./redis/events.ts";
-import { app } from "./app.ts";
+import { app, monitor } from "./app.ts";
 
 const port = Number(process.env.PORT ?? 3000);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -15,7 +15,8 @@ if (process.send) process.once("disconnect", () => process.exit(0));
 const hub = attachHub(server);
 
 if (process.env.REDIS_URL) {
-  const events = matchEvents(process.env.REDIS_URL, "api", hub.receive);
+  const events = matchEvents(process.env.REDIS_URL, "api", hub.receive, hub.refresh);
+  monitor.broker = events;
   server.once("close", events.close);
   void events.ready.then(() => {
     console.log("API subscribed to match events");

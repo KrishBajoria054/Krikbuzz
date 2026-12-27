@@ -7,27 +7,27 @@ import { WebSocket, WebSocketServer } from "ws";
 import { deliveries, type Delivery } from "../cricket/matches.ts";
 import { leaderboard } from "../predictions/leaderboard.ts";
 import { parseSince } from "../cricket/cursor.ts";
+import { watchRooms, type Room } from "./recovery.ts";
 import { createPageReader, subscribe } from "./subscription.ts";
 
 type Fan = {
   socket: WebSocket;
-  receive: ReturnType<typeof subscribe>["receive"];
-  receiveBoard: ReturnType<typeof subscribe>["receiveBoard"];
-  receiveChat: ReturnType<typeof subscribe>["receiveChat"];
-  receiveAnalysis: ReturnType<typeof subscribe>["receiveAnalysis"];
   alive: boolean;
-};
+} & ReturnType<typeof subscribe>;
 
 export function attachHub(server: Server, heartbeatMs = 30_000) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const readPage = createPageReader();
-  const rooms = new Map<string, { fans: Set<Fan>; chatIds: Set<number> }>();
+  const rooms = new Map<string, Room<Fan>>();
+  const recovery = watchRooms(rooms);
 
   function broadcast(ball: Delivery | Extract<MatchEvent, { type: "ball" }>) {
     const room = rooms.get(ball.matchId);
     if (!room) return;
     const frame = { seq: ball.seq, text: JSON.stringify(ball) };
-    for (const fan of room.fans) fan.receive(frame);
+    for (const fan of room.fans) {
+      if (fan.receive(frame)) room.refresh = true;
+    }
   }
   function refreshLeaderboard(id: string) {
     const room = rooms.get(id);
@@ -78,8 +78,7 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
     }
 
     wss.handleUpgrade(req, socket, head, ws => {
-      const { receive, receiveBoard, receiveChat, receiveAnalysis, replay } = subscribe(ws, id, since, readPage);
-      const fan: Fan = { socket: ws, receive, receiveBoard, receiveChat, receiveAnalysis, alive: true };
+      const fan: Fan = { socket: ws, alive: true, ...subscribe(ws, id, since, readPage) };
       const room = rooms.get(id) ?? { fans: new Set<Fan>(), chatIds: new Set<number>() };
       room.fans.add(fan);
       rooms.set(id, room);
@@ -91,7 +90,7 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
       ws.on("pong", () => { fan.alive = true; });
       ws.on("message", () => ws.close(1008, "Score feed is read-only"));
       // Join first so a commit during the initial read cannot be missed.
-      void replay();
+      void fan.replay();
     });
   });
 
@@ -111,6 +110,7 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
 
   server.once("close", () => {
     clearInterval(heartbeat);
+    recovery.stop();
     analysis.off("commentary", broadcastAnalysis);
     chatEvents.off("message", broadcastChat);
     deliveries.off("ball", broadcast);
@@ -126,5 +126,5 @@ export function attachHub(server: Server, heartbeatMs = 30_000) {
       case "settled": return refreshLeaderboard(message.matchId);
     }
   }
-  return { receive };
+  return { receive, refresh: recovery.refresh };
 }

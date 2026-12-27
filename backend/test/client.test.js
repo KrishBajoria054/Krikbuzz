@@ -3,6 +3,47 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { WebSocketServer } from "ws";
 import { followMatch } from "../../frontend/src/live.mjs";
+import { createServer } from "node:http";
+
+test("a room sync merges chat, analysis and rankings without moving the score cursor",
+  { timeout: 5000 }, async t => {
+    const http = createServer((_req, res) => res.end(JSON.stringify({
+      updates: [], summaries: [], messages: [], matchId: "demo", asOfSeq: 0, leaderboard: [],
+    })));
+    const server = new WebSocketServer({ server: http });
+    http.listen(0, "127.0.0.1");
+    await once(http, "listening");
+    const done = Promise.withResolvers();
+    const states = [], results = [];
+    const stop = followMatch({
+      baseUrl: "http://127.0.0.1:" + http.address().port, matchId: "demo", since: 5,
+      liveClock: { now: Date.now(), staleMs: 6000 }, lastCreatedAt: new Date(0).toISOString(),
+      onState: state => states.push(state),
+      onBall: b => { results.push(b.seq); done.resolve(); },
+      onLeaderboard: rows => { if (rows.length) results.push(rows[0].points); },
+      onChat: rows => { if (rows.length) results.push(rows[0].text); },
+      onCommentary: c => results.push(c.commentary),
+      onSummary: s => results.push(s.summary),
+    });
+    t.after(() => {
+      stop();
+      for (const socket of server.clients) socket.terminate();
+      server.close();
+      http.close();
+    });
+    const [socket] = await once(server, "connection");
+    socket.send(JSON.stringify({
+      type: "sync", matchId: "demo", through: 5,
+      messages: [{ matchId: "demo", id: 1, text: "hi" }],
+      board: { matchId: "demo", asOfSeq: 5, leaderboard: [{ points: 10 }] },
+      updates: [{ matchId: "demo", ballSeq: 5, commentary: "dot" }],
+      summaries: [{ matchId: "demo", ballSeq: 5, summary: "recap" }],
+    }));
+    socket.send(JSON.stringify({ type: "ball", matchId: "demo", seq: 6, createdAt: new Date().toISOString() }));
+    await done.promise;
+    assert.deepEqual(results, ["hi", 10, "dot", "recap", 6]);
+    assert.deepEqual(states, ["stale", "connected"]);
+  });
 
 test("the client reconnects from the last applied ball after a drop and a gap", {timeout: 5000}, async t => {
   const server = new WebSocketServer({ host: "127.0.0.1", port: 0 });
@@ -46,7 +87,6 @@ test("the client reconnects from the last applied ball after a drop and a gap", 
 });
 
 test("browser applies the initial leaderboard and waits for live scores before changing ranks", {timeout: 5000}, async t => {
-  const { createServer } = await import("node:http");
   const http = createServer((_req, res) => {
     res.setHeader("Content-Type", "application/json");
     res.end(JSON.stringify({ matchId: "demo", asOfSeq: 5, leaderboard: [] }));
@@ -80,7 +120,6 @@ test("browser applies the initial leaderboard and waits for live scores before c
 
 test("chat merges late history, de-duplicates frames and refreshes after reconnect",
   { timeout: 5000 }, async t => {
-    const { createServer } = await import("node:http");
     const message = id => ({ matchId: "demo", id, text: "Shot " + id });
     const liveReceived = Promise.withResolvers();
     let requests = 0;

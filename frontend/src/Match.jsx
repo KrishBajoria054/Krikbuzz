@@ -80,7 +80,7 @@ function situation({ current: c, sides }) {
   return c.team.name + " are batting first";
 }
 
-export function ScoreBanner({ score, connected }) {
+export function ScoreBanner({ score, connected, delayed }) {
   const { current, over, sides, cards } = score;
   const [shared, setShared] = useState("");
   const count = over.reduce((n, b) => n + b.runs, 0);
@@ -102,7 +102,7 @@ export function ScoreBanner({ score, connected }) {
         <div className="meta">
           <span className={"live-tag " + (!connected ? "offline" : "")}>
             <i />
-            {connected ? "Live" : "Offline"}
+            {connected ? "Live" : delayed ? "Delayed" : "Offline"}
           </span>
           T20I <span className="divider-dot" /> <span className="venue">Gold Coast</span>
           <span className="divider-dot venue" /> Simulation

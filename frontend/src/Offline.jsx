@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Download, RotateCw, WifiOff } from "lucide-react";
+import { Clock3, Download, RotateCw, WifiOff } from "lucide-react";
 
 export function Install() {
   const [offer, setOffer] = useState(null);
@@ -27,11 +27,13 @@ export function Install() {
 
 export function OfflineNotice({ score, retry, status }) {
   const last = score?.last?.createdAt;
-  const title = status === "offline" ? "You’re offline" :
+  const delayed = status === "stale";
+  const Icon = delayed ? Clock3 : WifiOff;
+  const title = delayed ? "Score updates delayed" : status === "offline" ? "You’re offline" :
     status === "failed" ? "Offline scorecard" : "Reconnecting…";
   return (
     <div className="notice saved-score" role="status">
-      <WifiOff size={20} aria-hidden="true" />
+      <Icon size={20} aria-hidden="true" />
       <div>
         <strong>{title}</strong>
         {score ? (

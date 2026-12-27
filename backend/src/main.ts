@@ -1,4 +1,5 @@
 import { fork } from "node:child_process";
+import { monitor } from "./app.ts";
 import { server } from "./server.ts";
 import { startJobs } from "./jobs.ts";
 
@@ -8,6 +9,7 @@ server.once("listening", () => {
   if (!process.env.REDIS_URL) {
     console.log("Redis disabled. Running local simulator and analysis in this process.");
     const jobs = startJobs();
+    monitor.localWorker = true;
     server.once("close", jobs.stop);
     return;
   }

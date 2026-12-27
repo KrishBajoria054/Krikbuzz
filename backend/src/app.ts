@@ -2,24 +2,10 @@ import { fileURLToPath } from "node:url";
 import express, { type ErrorRequestHandler } from "express";
 import { auth } from "./auth/routes.ts";
 import { matches } from "./cricket/routes.ts";
-import { getDatabase } from "./db.ts";
+import { installStatus } from "./live/status.ts";
 
 export const app = express();
-
-app.get("/api/health", (_request, response) => {
-  response.json({ status: "ok" });
-});
-
-app.get("/api/ready", async (_request, response) => {
-  response.set("Cache-Control", "no-store");
-  try {
-    // An empty table is fine. A missing table means migrations haven't run.
-    await getDatabase().user.findFirst({ select: { id: true } });
-    response.json({ status: "ready" });
-  } catch {
-    response.status(503).json({ status: "unavailable" });
-  }
-});
+export const monitor = installStatus(app);
 
 app.use("/api/auth", auth);
 

@@ -1,11 +1,11 @@
 import { createClient } from "@redis/client";
 
 // One pair per process, shared by all its WebSocket rooms and fans.
-export function createRedisConnections(url: string) {
+export function createRedisConnections(url: string, socketTimeout?: number) {
   const publisher = createClient({
     url,
     name: "krikbuzz-publisher",
-    socket: { connectTimeout: 3000 },
+    socket: { connectTimeout: 3000, socketTimeout },
     // Don't send stale live events after a disconnection.
     disableOfflineQueue: true,
   });

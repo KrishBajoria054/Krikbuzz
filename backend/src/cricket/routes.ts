@@ -6,6 +6,7 @@ import { ask } from "../ai/ask.ts";
 import { chat } from "../chat/routes.ts";
 import { predictions } from "../predictions/routes.ts";
 import { push } from "../push/routes.ts";
+import { staleMs } from "../live/status.ts";
 import { parseSince } from "./cursor.ts";
 import { authenticate, requireAdmin } from "../auth/sessions.ts";
 import { advance, ballsSince, listMatches, matchCentre, snapshot } from "./matches.ts";
@@ -30,7 +31,10 @@ matches.get("/:id/centre", async (req, res) => {
     res.status(404).json({ error: "Match not found" });
     return;
   }
-  res.json(centre);
+  const automatic = process.env.SIMULATOR !== "off" &&
+    centre.id === (process.env.SIMULATOR_MATCH_ID ?? "demo");
+  // The browser can judge stale history without trusting its own wall clock.
+  res.json({ ...centre, liveClock: automatic ? { now: Date.now(), staleMs } : null });
 });
 
 matches.get("/:id/balls", async (req, res) => {

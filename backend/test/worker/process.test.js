@@ -20,23 +20,36 @@ test("only the worker ticks, handles manual balls and resumes the same stream af
     const { launch, base } = await processes(t, id);
     await launch("server", "API subscribed");
     const { socket, frames } = await connect(t, base, id);
+    const status = async (code) => {
+      const response = await fetch("http://" + base + "/api/live-status");
+      assert.equal(response.status, code);
+      return response.json();
+    };
+    assert.equal((await status(503)).worker, "missing");
     const latest = async () => (await db.match.findUniqueOrThrow({ where: { id } })).lastSeq;
     await wait(300);
     assert.equal(await latest(), 0);
     const stopWorker = await launch("worker", "Worker connected");
     const patched = seq => frames.some(f => f.type === "commentary" && f.ballSeq === seq);
     await until(() => patched(1), "automatic ball and commentary");
+    assert.equal((await status(200)).worker, "healthy");
     const url = "http://" + base + "/api/matches/" + id + "/simulate";
     const response = await fetch(url, { method: "POST", headers: { Authorization: "Bearer " + token } });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).seq, 2);
     await until(() => patched(2), "manual ball and commentary");
     assert.deepEqual(await stopWorker(), [0, null]);
-    await wait(3200);
+    await wait(6300);
+    const degraded = await status(503);
+    assert.equal(degraded.worker, "missing");
+    assert.equal(degraded.feed, "stale");
+    assert.equal(degraded.lastSeq, 2);
+    assert.equal((await fetch("http://" + base + "/api/ready")).status, 200);
     assert.equal(await latest(), 2);
     assert.equal(socket.readyState, WebSocket.OPEN);
     await launch("worker", "Worker connected");
     await until(() => patched(3), "resumed ball and commentary");
+    assert.equal((await status(200)).feed, "live");
     assert.deepEqual(frames.map(f => [f.type, f.seq ?? f.ballSeq]), [
       ["ball", 1], ["commentary", 1], ["ball", 2], ["commentary", 2], ["ball", 3], ["commentary", 3],
     ]);
