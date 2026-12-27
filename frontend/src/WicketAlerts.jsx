@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Bell, BellRing } from "lucide-react";
 import { Dialog } from "./Fans";
 import { request, room } from "./useMatch";
@@ -7,13 +8,32 @@ const path = room + "/push";
 const supported = window.isSecureContext && "serviceWorker" in navigator &&
   "PushManager" in window && "Notification" in window;
 
-export function WicketAlerts({ connected }) {
+export function WicketAlerts({ connected, last }) {
   const [open, setOpen] = useState(false);
   const [device, setDevice] = useState(null);
   const [settings, setSettings] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [wicket, setWicket] = useState(null);
+  const previous = useRef(last?.seq);
+
+  // Give opted-in fans a visible alert even if the OS silences banners.
+  // Skip the initial snapshot, commentary updates and stale replay frames.
+  useEffect(() => {
+    const prior = previous.current;
+    previous.current = last?.seq;
+    if (!device || !connected || !last?.isWicket || prior === last.seq ||
+        (prior !== undefined && last.seq !== prior + 1) ||
+        document.visibilityState !== "visible" || Date.now() - Date.parse(last.createdAt) > 10000) return;
+    setWicket(last);
+  }, [device, connected, last]);
+
+  useEffect(() => {
+    if (!wicket) return;
+    const timer = setTimeout(() => setWicket(null), 6000);
+    return () => clearTimeout(timer);
+  }, [wicket]);
 
   useEffect(() => {
     if (!supported) return;
@@ -32,6 +52,27 @@ export function WicketAlerts({ connected }) {
     return () => { cancelled = true; };
   }, [open, connected]);
 
+  async function testAlert() {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      // Restore a missing server registration using this browser's own keys.
+      // This is idempotent and cannot rewind the last delivered wicket.
+      await request(path, { body: device.toJSON() });
+      await settings.registration.showNotification("Krikbuzz Live · Test alert", {
+        body: "Your browser can display wicket alerts.", icon: "/icon-192.png",
+        tag: "krikbuzz-wicket-test",
+      });
+      setNotice("Browser test sent. If no banner appeared, allow notifications for your browser in system settings and check Do Not Disturb.");
+    } catch (e) {
+      setError(e.status === 409 ? "Turn alerts off and on again to refresh this subscription."
+        : "Couldn’t test alerts. Check notification permissions and reconnect.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function toggle() {
     if (busy || !connected) return;
     setBusy(true);
@@ -41,6 +82,7 @@ export function WicketAlerts({ connected }) {
       if (device) {
         await request(path, { method: "DELETE", body: device.toJSON() });
         await device.unsubscribe();
+        setWicket(null);
         setDevice(null);
         setNotice("Wicket alerts are off on this device.");
       } else {
@@ -69,8 +111,8 @@ export function WicketAlerts({ connected }) {
   const blocked = supported && Notification.permission === "denied";
   const unavailable = !supported ? "This browser doesn’t support push here. On iPhone, add Krikbuzz to your Home Screen and open it there."
     : !connected ? "Reconnect to manage alerts."
-    : blocked && !device ? "Notifications are blocked. Allow them in your browser’s site settings."
-    : settings && !settings.publicKey && !device ? "Wicket alerts aren’t configured on this server."
+    : blocked ? "Notifications are blocked. Allow them in your browser’s site settings."
+    : settings && !settings.publicKey ? "Wicket alerts aren’t configured on this server."
     : "";
   const label = device ? "Turn off alerts" : "Turn on alerts";
   return (
@@ -91,6 +133,13 @@ export function WicketAlerts({ connected }) {
         {device ? <BellRing size={17} /> : <Bell size={17} />}
         <span>Wicket alerts</span>
       </button>
+      {device && wicket && createPortal(
+        <div className="wicket-toast" role="status">
+          <BellRing size={19} aria-hidden="true" />
+          <span><strong>Wicket!</strong> {wicket.batsman} is out · {wicket.totalRuns}/{wicket.totalWickets}</span>
+          <button aria-label="Dismiss wicket alert" onClick={() => setWicket(null)}>×</button>
+        </div>, document.body,
+      )}
       {open && (
         <Dialog title="Wicket alerts" close={() => setOpen(false)}>
           <div className="wicket-settings">
@@ -99,8 +148,13 @@ export function WicketAlerts({ connected }) {
             {unavailable && <p role="status">{unavailable}</p>}
             {error && <p role="alert">{error}</p>}
             {notice && <p role="status">{notice}</p>}
-            {!unavailable && (
-              <button className="primary" disabled={busy || (!settings && !device)} onClick={toggle}>
+            {device && !unavailable && (
+              <button className="primary" disabled={busy || !settings} onClick={testAlert}>
+                Test notification
+              </button>
+            )}
+            {(!unavailable || (device && connected)) && (
+              <button className={device ? "text-btn" : "primary"} disabled={busy || (!settings && !device)} onClick={toggle}>
                 {busy ? "Updating…" : !settings && !device ? "Checking alerts…" : label}
               </button>
             )}

@@ -107,7 +107,7 @@ export function ScoreBanner({ score, connected, delayed }) {
           T20I <span className="divider-dot" /> <span className="venue">Gold Coast</span>
           <span className="divider-dot venue" /> Simulation
         </div>
-        <WicketAlerts connected={connected} />
+        <WicketAlerts connected={connected} last={score.last} />
         <button onClick={share} className="share" aria-label="Share match" title="Share match">
           {shared ? (
             <>

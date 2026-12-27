@@ -17,6 +17,9 @@ export async function checkPush(browser, url, id) {
   try {
     await page.addInitScript(sub => {
       let active = false;
+      ServiceWorkerRegistration.prototype.showNotification = async (title, options) => {
+        window.testAlert = { title, options };
+      };
       Object.defineProperty(Notification, "permission", { get: () => "default" });
       const current = {
         toJSON: () => sub,
@@ -43,10 +46,17 @@ export async function checkPush(browser, url, id) {
     expect(await page.evaluate(() => window.subscribeOptions)).toEqual({
       userVisibleOnly: true, applicationServerKey: publicKey,
     });
+    await button("Test notification").click();
+    await expect(dialog).toContainText("Browser test sent");
+    expect(await page.evaluate(() => window.testAlert.options.tag)).toBe("krikbuzz-wicket-test");
     await button("Close").click();
     await expect(bell).toHaveAttribute("aria-pressed", "true");
     const ball = await advance(id, "admin", () => 0.94);
     expect(ball.isWicket).toBe(true);
+    const toast = page.locator(".wicket-toast");
+    await expect(toast).toContainText(ball.batsman);
+    await button("Dismiss wicket alert").click();
+    await expect(toast).toHaveCount(0);
     const pushes = [];
     await sendWickets(id, async (_, data) => { pushes.push(data); });
     expect(pushes).toHaveLength(1);
@@ -88,6 +98,7 @@ export async function checkPush(browser, url, id) {
     await expect(bell).toHaveAttribute("aria-pressed", "false");
     await advance(id, "admin", () => 0.94);
     expect(await sendWickets(id, async () => {})).toBe(0);
+    await expect(toast).toHaveCount(0);
     expect(errors).toEqual([]);
     console.log("Passed push permission denial, opt-in, wicket content, notification click and opt-out.");
   } finally {

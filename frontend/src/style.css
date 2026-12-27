@@ -1751,6 +1751,33 @@ header nav button:disabled {
   background: var(--cta);
   border-color: #85ebbe;
 }
+.wicket-toast {
+  position: fixed;
+  z-index: 100;
+  bottom: calc(20px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100% - 24px);
+  padding: 8px 10px 8px 16px;
+  border-radius: 14px;
+  background: #102339;
+  color: white;
+  box-shadow: 0 4px 20px #0003;
+}
+.wicket-toast svg {
+  flex: none;
+  color: #ff8997;
+}
+.wicket-toast button {
+  color: white;
+  font-size: 22px;
+  min-width: 36px;
+  height: 36px;
+}
 .wicket-settings {
   display: grid;
   gap: 14px;
