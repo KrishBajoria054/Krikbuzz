@@ -1,3 +1,4 @@
+import { gemini } from "./gemini.ts";
 import { select, type Task } from "./provider.ts";
 
 export type Generate = (instructions: string, prompt: string, choices: string[],
@@ -15,6 +16,7 @@ export const generate: Generate = async (instructions, prompt, choices, task = "
   if (busy >= 6 || !choices.length || provider === "off") return null;
   busy++;
   try {
+    if (provider === "gemini") return await gemini(task, instructions, choices);
     if (provider === "hosted") {
       return await select("hosted", {
         task, instructions: instructions + " Reply with a single verbatim choice without quotes or extra text.",

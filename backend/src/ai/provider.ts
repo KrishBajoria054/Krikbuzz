@@ -63,7 +63,7 @@ function endpoint(provider: "groq" | "hosted", task: Task) {
 export function validateProviders() {
   const match = process.env.MATCH_AI;
   const chat = process.env.CHAT_MODERATOR;
-  if (match !== undefined && !["off", "apple", "hosted", "groq"].includes(match)) {
+  if (match !== undefined && !["off", "apple", "hosted", "groq", "gemini"].includes(match)) {
     throw new Error("Unknown MATCH_AI");
   }
   if (chat !== undefined && !["local", "hybrid", "llm", "groq"].includes(chat)) {
@@ -71,6 +71,9 @@ export function validateProviders() {
   }
   if (match === "groq" || chat === "groq") {
     if (!process.env.GROQ_API_KEY?.trim()) throw new Error("Groq mode requires GROQ_API_KEY");
+  }
+  if (match === "gemini" && !(process.env.GEMINI_API_KEY?.trim() && process.env.REDIS_URL)) {
+    throw new Error("Gemini requires GEMINI_API_KEY and REDIS_URL");
   }
   if (match === "hosted") endpoint("hosted", "commentary");
   if (chat === "llm") endpoint("hosted", "moderation");

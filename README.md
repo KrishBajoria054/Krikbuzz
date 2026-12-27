@@ -781,3 +781,7 @@ Development runs TypeScript directly with Node's file watcher. Use `npm run buil
 ## Development
 
 Keep each change focused on one working increment. Run the relevant checks before committing and document how to reproduce them as the project grows.
+
+### Gemini on Railway
+
+Set `GEMINI_API_KEY` as a private service variable and `MATCH_AI=gemini` with `REDIS_URL` configured. Keep `CHAT_MODERATOR=local`. Gemini 3.1 Flash-Lite selects among verified lines. Only the selected commentary template ID is reused for the same delivery type for 24 hours. Each ball supplies fresh player names and score. This mode does not run new inference per ball. Ask and summaries use fresh choices. Redis caps attempts at 12 per rolling minute and 40 commentary, 290 summary and 140 Ask requests per rolling day. Other apps sharing the project can consume quota too. Errors or exhausted limits use factual fallback. No billing changes are required by this code.
