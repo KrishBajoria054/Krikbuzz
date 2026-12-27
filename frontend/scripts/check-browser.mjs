@@ -1,4 +1,5 @@
 import { chromium, expect } from "@playwright/test";
+import { checkPush } from "./check-push.mjs";
 import { checkVoice } from "./check-voice.mjs";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -201,6 +202,7 @@ try {
   await context.setOffline(false);
   await expect(page.locator(".live-tag")).toHaveText("Live");
   await expect(page.locator(".runs")).toContainText("1/0");
+  await checkPush(browser, page.url(), id);
   expect(errors).toEqual([]);
   console.log(
     "Passed initial failure, reconnect, layout, score, commentary, Q&A, auth, prediction, ranking, chat, theme, offline reload, session recovery and game rollover.",

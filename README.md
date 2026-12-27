@@ -606,6 +606,37 @@ Open [Krikbuzz Live](http://127.0.0.1:3000/) online in a supported browser. Find
 
 From `frontend/`, run `npm run test:browser` with the Part 9 prerequisites. The voice checks supply simulated recognition and playback events in a temporary Chrome profile. They exercise the real interface and local API, including partial speech, duplicate final events, cancellation, permission errors, a supported question, a refusal, disconnects and text fallback. For device testing, repeat the spoken example with a physical microphone and check the transcript, speaker output and permission-denied experience.
 
+## Part 13 · Wicket push notifications
+
+Open the bell on the score banner and choose **Turn on alerts**. The browser asks for permission on that click. This preference belongs to the browser profile and works for guests. It continues through new demo games and sign-outs. On a shared device, choose **Turn off alerts** before leaving. The demo simulates a ball every 2.8 seconds, so alerts can be frequent. A notification shows the dismissed batter, bowler, score and overs. Tapping it focuses an open match tab or opens the match centre.
+
+### Configure one deployment
+
+After the initial setup, run the following from `backend/`. Replace the example contact with your public contact page or a `mailto:` address.
+
+```sh
+npm ci
+npm run db:up
+npm run db:deploy
+npm run push:setup -- https://example.org/contact
+npm run dev:multi
+```
+
+The setup script generates one VAPID key pair with `web-push` and writes it to the ignored `backend/.env`. Running it again keeps the existing identity. Use the same `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` and `VAPID_SUBJECT` on all APIs and the worker, using a secret manager in deployment. The browser receives only the public key. Rotating the keys requires browsers to resubscribe. Without the settings the sender stays off and the rest of the match centre works.
+
+Use [a secure browser context](https://developer.mozilla.org/en-US/docs/Web/API/PushManager/subscribe) and allow outbound HTTPS to your browser's push service. Use HTTPS on a phone. On [iOS and iPadOS 16.4 or newer](https://webkit.org/blog/13878/web-push-for-web-apps-on-ios-and-ipados/), add the site to the Home Screen and launch it there. If a previous offline version remains active, close all Krikbuzz tabs and reopen once to activate the updated service worker.
+
+### From a wicket to an alert
+
+1. `GET /api/matches/demo/push` returns the public key. `POST` registers a browser subscription with its endpoint, encryption keys and current match sequence. `DELETE` with the same subscription removes it. The endpoint and keys are sensitive and must stay out of logs. The API restricts destinations to supported Google, Mozilla, Apple and Windows HTTPS push hosts.
+2. Only the background worker scans committed deliveries for its configured match (default `demo`). It checks once a second while idle and processes up to 12 subscriptions at a time. It sees simulator and admin deliveries even if Redis misses an event. WebSocket delivery never waits for a push request.
+3. PostgreSQL enforces one row per match and endpoint. An atomic update advances each device's sequence before sending. Overlapping worker scans cannot both claim the same wicket. The service worker also tags each notification by match and sequence.
+4. These are best-effort alerts. The worker ignores wickets older than one minute and gives the push service a 60-second delivery lifetime. A failed request or crash after a claim can lose that alert. It deliberately avoids replaying potentially delivered requests. Expired endpoints (HTTP 404 or 410) are removed. At large subscriber counts, move sends to a partitioned queue with independent workers and monitor delivery lag.
+
+### Verify
+
+Run `npm run test:db` in `backend/` and `npm run test:browser` in `frontend/` with the Part 9 prerequisites. Isolated checks cover concurrent registration and claims, signed encrypted payloads, expired endpoints, permission denial, opt-in, the installed service worker's push and click handlers, and opt-out. They simulate provider delivery and OS notification display. For a real-device check, enable alerts, close the match tab, wait for a wicket and tap the alert. Then turn alerts off and verify that subsequent wickets stay silent.
+
 ## Tests and builds
 
 Run the following from `backend/`.

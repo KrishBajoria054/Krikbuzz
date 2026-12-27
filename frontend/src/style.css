@@ -1743,6 +1743,44 @@ header nav button:disabled {
     gap: 8px;
   }
 }
+.share.wicket-bell {
+  left: 22px;
+  right: auto;
+}
+.wicket-bell[aria-pressed="true"] {
+  background: var(--cta);
+  border-color: #85ebbe;
+}
+.wicket-settings {
+  display: grid;
+  gap: 14px;
+  text-align: left;
+}
+.wicket-settings p:nth-child(2) {
+  color: var(--muted);
+  font-size: 14px;
+}
+.wicket-settings p[role="status"] {
+  font-weight: 650;
+}
+@media (max-width: 800px) {
+  .wicket-bell span {
+    display: none;
+  }
+}
+@media (max-width: 680px) {
+  .share.wicket-bell {
+    left: 10px;
+  }
+}
+@media (max-width: 440px) {
+  .meta .venue {
+    display: none;
+  }
+  .share.wicket-bell {
+    left: 6px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

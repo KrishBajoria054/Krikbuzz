@@ -15,6 +15,7 @@ import {
 import india from "flag-icons/flags/1x1/in.svg";
 import australia from "flag-icons/flags/1x1/au.svg";
 import { Dialog } from "./Fans";
+import { WicketAlerts } from "./WicketAlerts";
 import { label } from "./score.mjs";
 
 function Bat() {
@@ -103,8 +104,10 @@ export function ScoreBanner({ score, connected }) {
             <i />
             {connected ? "Live" : "Offline"}
           </span>
-          T20I <span className="divider-dot" /> Gold Coast <span className="divider-dot" /> Simulation
+          T20I <span className="divider-dot" /> <span className="venue">Gold Coast</span>
+          <span className="divider-dot venue" /> Simulation
         </div>
+        <WicketAlerts connected={connected} />
         <button onClick={share} className="share" aria-label="Share match" title="Share match">
           {shared ? (
             <>

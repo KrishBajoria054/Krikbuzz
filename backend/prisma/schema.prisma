@@ -82,7 +82,23 @@ model Match {
   predictions Prediction[]
   messages    ChatMessage[]
 
+  subscriptions WicketSubscription[]
+
   @@map("matches")
+}
+
+model WicketSubscription {
+  id       Int    @id @default(autoincrement())
+  matchId  String @map("match_id")
+  match    Match  @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  endpoint String
+  p256dh   String
+  auth     String
+  lastSeq  Int    @map("last_seq")
+
+  @@unique([matchId, endpoint])
+  @@index([matchId, lastSeq])
+  @@map("wicket_subscriptions")
 }
 
 model Game {

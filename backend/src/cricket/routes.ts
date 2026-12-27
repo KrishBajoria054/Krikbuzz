@@ -5,6 +5,7 @@ import { analysisHistory } from "../ai/history.ts";
 import { ask } from "../ai/ask.ts";
 import { chat } from "../chat/routes.ts";
 import { predictions } from "../predictions/routes.ts";
+import { push } from "../push/routes.ts";
 import { parseSince } from "./cursor.ts";
 import { authenticate, requireAdmin } from "../auth/sessions.ts";
 import { advance, ballsSince, listMatches, matchCentre, snapshot } from "./matches.ts";
@@ -17,6 +18,7 @@ matches.use((_req, res, next) => {
 
 matches.use(predictions);
 matches.use(chat);
+matches.use(push);
 
 matches.get("/", async (_req, res) => {
   res.json(await listMatches());

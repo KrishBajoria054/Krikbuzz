@@ -41,3 +41,29 @@ self.addEventListener("fetch", event => {
       await cache.match(url.pathname, { ignoreVary: true }) || fetch(request)));
   }
 });
+
+self.addEventListener("push", event => {
+  let data;
+  try { data = event.data?.json(); } catch { return; }
+  if (data?.type !== "wicket" || !Number.isSafeInteger(data.seq) ||
+      typeof data.title !== "string" || typeof data.body !== "string") return;
+  event.waitUntil(self.registration.showNotification(data.title, {
+    body: data.body,
+    icon: "/icon-192.png",
+    tag: "krikbuzz-wicket-" + data.matchId + "-" + data.seq,
+  }));
+});
+
+self.addEventListener("notificationclick", event => {
+  event.notification.close();
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    const home = new URL("/", self.location.origin);
+    const match = windows.find(client => {
+      const url = new URL(client.url);
+      return url.origin === home.origin && ["/", "/index.html"].includes(url.pathname);
+    });
+    if (match) return match.focus();
+    return self.clients.openWindow(home.href);
+  })());
+});

@@ -3,9 +3,9 @@ import { readScore, saveScore } from "./offline.mjs";
 import { followMatch } from "./live.mjs";
 import { applyBall, applyCommentary, scoreboard } from "./score.mjs";
 
-export async function request(path, { body, token, signal } = {}) {
+export async function request(path, { body, token, signal, method } = {}) {
   const response = await fetch("/api" + path, {
-    method: body ? "POST" : "GET",
+    method: method ?? (body ? "POST" : "GET"),
     signal: signal ?? AbortSignal.timeout(12000),
     headers: {
       ...(body && { "Content-Type": "application/json" }),
