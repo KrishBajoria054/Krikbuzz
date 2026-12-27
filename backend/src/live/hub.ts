@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import type { MatchEvent } from "../redis/protocol.ts";
 import { analysis, type Update } from "../ai/worker.ts";
 import { chatEvents } from "../chat/events.ts";
@@ -17,6 +18,10 @@ type Fan = {
 
 export function attachHub(server: Server, heartbeatMs = 30_000) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
+  if (process.env.KRIKBUZZ_ROLE === "api") {
+    const instance = randomUUID().slice(0, 8);
+    wss.on("headers", headers => headers.push("X-Krikbuzz-API: " + instance));
+  }
   const readPage = createPageReader();
   const rooms = new Map<string, Room<Fan>>();
   const recovery = watchRooms(rooms);

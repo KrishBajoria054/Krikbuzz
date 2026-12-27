@@ -27,7 +27,8 @@ COPY --from=build /app/backend/prisma ./prisma
 COPY --from=build /app/backend/package.json /app/backend/prisma.config.ts ./
 COPY --from=build /app/frontend/dist ../frontend/dist
 COPY --from=classifier /app/backend/.models ./.models
+COPY backend/scripts/start-production.sh ./scripts/
 USER node
 EXPOSE 8080
 # Keep the database private. Only start serving once pending migrations succeed.
-CMD ["sh", "-c", "npm run db:deploy && exec node dist/main.js"]
+CMD ["sh", "scripts/start-production.sh"]
