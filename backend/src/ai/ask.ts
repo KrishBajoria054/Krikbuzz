@@ -1,3 +1,4 @@
+import { corrections } from "./spelling.ts";
 import type { snapshot } from "../cricket/matches.ts";
 import { generate, type Generate } from "./model.ts";
 
@@ -19,15 +20,32 @@ function leaders(rows: { name: string; value: number }[], unit: string) {
 // Match the entire request. Removing unknown words could turn a question about
 // a different game, a future event or a specific player into a false answer.
 export function answers(match: Match, question: string): string[] {
-  const innings = match.scorecards.at(-1);
-  if (!innings) return [];
-  const q = question.toLowerCase().replace(/[’']/g, "").replace(/[-\s]+/g, " ")
-    .trim().replace(/[?!.]+$/, "").trim().replace(/^(?:please |can you tell me |tell me )/, "")
+  if (!match.scorecards.length) return [];
+  const normalized = question.toLowerCase().replace(/[’']/g, "").replace(/[-\s]+/g, " ")
+    .trim().replace(/[?!.]+$/, "").trim();
+  const exact = matchQuestion(match, normalized);
+  if (exact.length) return exact;
+
+  const batters = match.scorecards.flatMap(card => card.batting.map(b => b.name));
+  let answer: string[] = [];
+  for (const candidate of corrections(normalized, batters)) {
+    const choices = matchQuestion(match, candidate);
+    if (!choices.length) continue;
+    // Refuse competing interpretations instead of guessing which stat was intended.
+    if (answer.length && answer[0] !== choices[0]) return [];
+    answer = choices;
+  }
+  return answer;
+}
+
+function matchQuestion(match: Match, question: string): string[] {
+  const innings = match.scorecards.at(-1)!;
+  const q = question.replace(/^(?:please |can you tell me |tell me )/, "")
     .replace(/ (?:right now|so far|currently)$/, "");
   const team = match.teams.find(t => t.id === innings.battingId)!.name;
   const game = q.replace(/ (?:in |of |for )?(?:this|the) (?:match|game)$/, "");
   const scoped = q.replace(/ (?:in |of |for )?(?:this|the current) innings$/, "");
-  const scorer = /^(?:(?:who is|whos) (?:the )?)?(?:current )?(?:top|highest|leading) (?:run )?(?:scorer|getter|runscorer)$|^who (?:has )?(?:scored|made|got|has) (?:the )?(?:most|highest) runs$|^who is leading (?:the )?run scoring$/;
+  const scorer = /^(?:(?:who is|whos) (?:the )?)?(?:current )?(?:top|highest|leading) (?:run )?(?:scorer?|getter|runscorer)$|^who (?:has )?(?:scored|made|got|has) (?:the )?(?:most|highest) runs$|^who is leading (?:the )?run scoring$/;
   const wickets = /^(?:(?:who is|whos) (?:the )?)?(?:top|leading|highest) wicket taker$|^who (?:has )?(?:taken|got|has) (?:the )?most wickets$/;
   if (scorer.test(game) || scorer.test(scoped)) {
     const periods = scorer.test(game) ? match.scorecards : [innings];

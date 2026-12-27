@@ -36,6 +36,8 @@ test("Ask uses this game's real card, handles ties and rejects unrecorded facts"
   await play(0.9);
   assert.match(await answer("Who is the top scorer?"), /Shubman Gill.*6 runs/);
   assert.match(await answer("How many runs has Abhishek Sharma scored?"), /5 runs off 2 balls/);
+  assert.match(await answer("Wht is the curent scroe?"), /India.*12\/0.*0\.3/);
+  assert.match(await answer("How many runs has Shubhman Gill scored?"), /Shubman Gill scored 6/);
   assert.match(await answer("What is the current score?"), /India.*12\/0.*0\.3/);
   assert.match(await answer("What's the run rate?"), /24/);
   assert.match(await answer("How many sixes?"), /1 /);

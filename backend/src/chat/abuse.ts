@@ -1,3 +1,5 @@
+import { withinOneEdit } from "../spelling.ts";
+
 // Only normalize for matching. Preserve the original text for the model and chat.
 const lookalikes: Record<string, string> = {
   "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8": "b",
@@ -38,22 +40,12 @@ const stems = [
   "dickhead", "bullshit", "shithead", "dumbass", "cocksucker",
 ].map(fold);
 
-function similar(a: string, b: string): boolean {
-  if (Math.abs(a.length - b.length) > 1) return false;
-  if (a.length < b.length) return similar(b, a);
-  let i = 0;
-  while (i < b.length && a[i] === b[i]) i++;
-  if (a.length > b.length) return a.slice(i + 1) === b.slice(i);
-  return a.slice(i + 1) === b.slice(i + 1) ||
-    (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
-}
-
 function blocked(word: string, single: boolean) {
   if (words.has(word)) return true;
   if (/fuck|motherfuk|be?he?ncho|madarcho|chutiy|bhosdi|bhosadi|gandmar|randike|dickhead|ashole/.test(word)) return true;
   if (/^(?:phuck|f[uoa]k|fuk(?:in|er|of|you)|fuq|fcuk|fukc|fack|fuxk|b[iy]t?ch|shyt|sht)$/.test(word)) return true;
   if (/^(?:ch[uio]t[iy]?[yae]|chu?t[iy]e|gand[uo]|b[ae]h?[ae]?nch[oau][dt]?|m[ao]d[ae]?rch[oau][dt]?|bh?o?sd[iy]?k?[ae]?)$/.test(word)) return true;
-  return single && word.length >= 5 && word !== "ducking" && stems.some(stem => similar(word, stem));
+  return single && word.length >= 5 && word !== "ducking" && stems.some(stem => withinOneEdit(word, stem));
 }
 
 export function obviousAbuse(text: string) {

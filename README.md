@@ -376,7 +376,7 @@ This public endpoint returns `{"answer":"..."}`. The `X-Match-Seq` header identi
 
 The server takes a repeatable-read snapshot of the latest game and reconstructs the same scorecard as the match API. It closes the transaction before asking the model to phrase the answer. Supported English questions cover the score, run rate, wickets, overs, current players, target, chase requirements, last ball, named batters, boundaries, leading scorers and wicket takers. Leaders include ties across both innings of this game by default. Add “this innings” for current innings leaders. For example, try “Who is on strike?”, “How many runs are needed to win?” or “Who has taken the most wickets?”.
 
-Questions must match a supported form. Unavailable stats, unknown phrasing, historical games, predictions and requests to ignore the scorecard get a refusal. The model has no database credentials or SQL tools. Even when it returns a fabricated answer the API can only publish one of the verified options.
+Typed and voice questions use the same spelling checks. Exact matches take priority. The parser can correct up to three words, each by one spelling edit or a common shortcut, then checks the full question again. Try “Wht is the curent scroe?” or “Who is the top scorrer?”. Name corrections use the current scorecard and ambiguous matches are refused. Unavailable stats, unknown phrasing, historical games, predictions and requests to ignore the scorecard get a refusal. The model has no database credentials or SQL tools. Even when it returns a fabricated answer the API can only publish one of the verified options.
 
 ### Verification
 
