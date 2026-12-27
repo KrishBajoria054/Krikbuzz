@@ -20,7 +20,7 @@ RUN npm run build --prefix ../frontend
 
 FROM base AS runtime
 ENV NODE_ENV=production
-# The Railway pre-deploy step uses the pinned Prisma CLI and migration files.
+# The startup migration check uses the pinned Prisma CLI and migration files.
 COPY --from=build /app/backend/node_modules ./node_modules
 COPY --from=build /app/backend/dist ./dist
 COPY --from=build /app/backend/prisma ./prisma
@@ -29,4 +29,5 @@ COPY --from=build /app/frontend/dist ../frontend/dist
 COPY --from=classifier /app/backend/.models ./.models
 USER node
 EXPOSE 8080
-CMD ["node", "dist/main.js"]
+# Keep the database private. Only start serving once pending migrations succeed.
+CMD ["sh", "-c", "npm run db:deploy && exec node dist/main.js"]
