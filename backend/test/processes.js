@@ -47,8 +47,10 @@ export async function processes(t, id, overrides = {}) {
 export async function connect(t, base, id, since = 0) {
   const socket = new WebSocket("ws://" + base + "/ws?matchId=" + id + "&since=" + since);
   t.after(() => socket.terminate());
+  let api;
+  socket.once("upgrade", response => { api = response.headers["x-krikbuzz-api"]; });
   const frames = [];
   socket.on("message", data => frames.push(JSON.parse(data.toString())));
   await once(socket, "open");
-  return { socket, frames };
+  return { socket, frames, api };
 }

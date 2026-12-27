@@ -8,7 +8,7 @@ function scoringFields({ commentary, commentarySource, inningsSummary, ...delive
   return delivery;
 }
 
-export async function verifyFanout(urls, { matchId = "demo", onReady } = {}) {
+export async function verifyFanout(urls, { matchId = "demo", onReady, checkProxy = false } = {}) {
   const origins = urls.map(url => new URL(url).origin);
   assert.ok(origins.length === 1 || origins.length === 2, "Supply one or two API URLs");
   assert.equal(new Set(origins).size, origins.length, "Use distinct API origins");
@@ -30,6 +30,7 @@ export async function verifyFanout(urls, { matchId = "demo", onReady } = {}) {
     url.search = new URLSearchParams({ matchId, since });
     const ws = new WebSocket(url);
     const fan = { origin, ws, cursor: since, balls: new Map(), closing: false };
+    ws.once("upgrade", response => { fan.api = response.headers["x-krikbuzz-api"]; });
     clients.push(fan);
     ws.on("error", error => { failure ??= error; });
     ws.on("close", code => {
@@ -64,6 +65,12 @@ export async function verifyFanout(urls, { matchId = "demo", onReady } = {}) {
     const since = await head();
     const fans = Array.from({ length: 50 }, (_, i) => connect(origins[i % origins.length], since));
     await Promise.all(fans.map(({ ws }) => once(ws, "open", { signal })));
+    if (checkProxy) {
+      const split = Object.groupBy(fans, fan => fan.api);
+      assert.deepEqual(Object.keys(split).sort(), ["A", "B"], "Expected both API instances via Nginx");
+      console.log("WebSocket connections by API", Object.fromEntries(
+        Object.entries(split).map(([api, group]) => [api, group.length])));
+    }
     const start = await head();
     await until(fans, start);
     // The isolated integration test starts its worker only after all fans join.

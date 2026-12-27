@@ -2,7 +2,7 @@ import { fork } from "node:child_process";
 import { localUrl, multiConfig } from "./multi-config.mjs";
 
 const dev = process.argv.includes("--dev");
-const { env, apiPorts, webPort } = multiConfig(dev);
+const { env, apiPorts, webPort, proxyPort } = multiConfig(dev);
 if (!env.DATABASE_URL || !env.REDIS_URL) {
   throw new Error("Multi-server mode requires PostgreSQL and Redis. Check backend/.env.");
 }
@@ -32,7 +32,7 @@ process.once("SIGTERM", () => stop());
 
 function launch(spec) {
   const { name, file, cwd = backend, settings, port } = spec;
-  const child = fork(file, { cwd, env: settings, execArgv: [] });
+  const child = fork(file, spec.args ?? [], { cwd, env: settings, execArgv: [] });
   children.add(child);
   const ready = Promise.withResolvers();
   let healthy = false;
@@ -57,7 +57,7 @@ function launch(spec) {
   return ready.promise.finally(() => clearTimeout(timer)).then(async () => {
     if (port && cwd === backend) {
       const response = await fetch(localUrl(port) + "/api/ready", { signal: AbortSignal.timeout(5000) });
-      if (!response.ok) throw new Error(name + " cannot read PostgreSQL. Check npm run db:deploy.");
+      if (!response.ok) throw new Error(name + " failed /api/ready. Check PostgreSQL and migrations.");
     }
     healthy = true;
     console.log(name, "ready", child.pid, port ? localUrl(port) : "");
@@ -73,7 +73,13 @@ try {
   if (dev && !stopping) {
     await launch({
       name: "Web", file: new URL("scripts/multi.mjs", frontend), cwd: frontend, port: webPort,
-      settings: { ...process.env, WEB_PORT: String(webPort), KRIKBUZZ_API_PORT: String(apiPorts[0]) },
+      settings: { ...process.env, WEB_PORT: String(webPort), KRIKBUZZ_API_PORT: String(proxyPort) },
+    });
+  }
+  if (!stopping) {
+    await launch({
+      name: "Nginx", file: new URL("scripts/nginx.mjs", backend), port: proxyPort,
+      args: dev ? ["--dev"] : [], settings: process.env,
     });
   }
   if (!stopping) await launch({ name: "Worker", file: entry("worker"), settings: env });

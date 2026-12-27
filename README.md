@@ -518,6 +518,8 @@ With no arguments, `npm run test:live` still checks 50 clients on port 3000. A s
 
 ## Part 10F · Run both APIs and one worker locally
 
+Multi-server mode requires the `nginx` executable on your PATH (on macOS, `brew install nginx`). Check with `nginx -v`. The single-server commands do not need Nginx.
+
 After the initial database setup and migrations, install the frontend packages once with `npm ci --prefix ../frontend` from `backend/`. Stop any other Krikbuzz dev server, Vite session or worker using this demo. Run the following from `backend/` with Docker Desktop running.
 
 ```sh
@@ -526,14 +528,15 @@ npm run dev:multi
 
 1. Compose waits for PostgreSQL on 5433 and Redis on 6380. Prisma generates the client.
 2. The launcher starts two independent API processes. Each must listen on its own port, subscribe to Redis and pass an HTTP request to `/api/ready` against PostgreSQL.
-3. Vite starts on [127.0.0.1:5173](http://127.0.0.1:5173). It proxies both `/api` and `/ws` to API A. The browser uses one API until a load balancer is added.
-4. One worker starts the demo clock and analysis. Each committed ball reaches both API hubs through Redis. The worker has no public port.
+3. Vite starts on [127.0.0.1:5173](http://127.0.0.1:5173). Its `/api` and `/ws` routes use the same Nginx listener as the main page.
+4. Nginx starts on [127.0.0.1:3000](http://127.0.0.1:3000). The launcher verifies `/api/ready` through the proxy.
+5. One worker starts the demo clock and analysis. Each committed ball reaches both API hubs through Redis. The worker has no public port.
 
-The defaults are `API_A_PORT=3001`, `API_B_PORT=3002` and `WEB_PORT=5173`. Override them in `backend/.env` or run e.g. `API_A_PORT=3003 npm run dev:multi` if 3001 is busy. Multi-server mode defaults to `redis://127.0.0.1:6380` when `REDIS_URL` is unset. The launcher binds the APIs and Vite to loopback. The original `npm run dev` still defaults to 3000.
+The defaults are `PROXY_PORT=3000`, `API_A_PORT=3001`, `API_B_PORT=3002` and `WEB_PORT=5173`. Override them in `backend/.env` or run e.g. `API_A_PORT=3003 npm run dev:multi` if 3001 is busy. Multi-server mode defaults to `redis://127.0.0.1:6380` when `REDIS_URL` is unset. The launcher binds Nginx, the APIs and Vite to loopback. The original `npm run dev` still defaults to 3000.
 
 A startup failure stops the group. After startup, an exited child is replaced after one second. If the replacement fails to start, the launcher shuts down the group. Vite reloads frontend changes. Restart the command for backend changes. Ctrl+C stops the app processes and leaves the Docker services running. This supervisor runs while the terminal stays open.
 
-To run just the compiled APIs and worker with the database and Redis already up, run `npm run build` and then `npm run start:multi` from `backend/`. Both APIs also serve the frontend if you have built it with `npm run build --prefix ../frontend`.
+To run Nginx, the compiled APIs and the worker with the database and Redis already up, run `npm run build` and then `npm run start:multi` from `backend/`. Both APIs also serve the frontend if you have built it with `npm run build --prefix ../frontend`.
 
 ### Verify the running pair
 
@@ -546,6 +549,32 @@ npm run test:live:multi
 ```
 
 The live check splits 50 connections equally between both APIs and reconnects across them. Run `npm run test:multi` for isolated startup, port conflict, Vite proxy, API restart, replay and shutdown tests. These use temporary ports, a separate match and a dedicated Redis prefix. They require both projects' dependencies, the migrated development database and Redis.
+
+## Part 10G · Nginx load balancing
+
+Open [127.0.0.1:3000](http://127.0.0.1:3000) after starting `npm run dev:multi` from `backend/`. The local launcher renders `backend/nginx/krikbuzz.conf.template` into a temporary directory and starts a foreground Nginx master. Its configuration, PID file and temporary files are private to that run. Leave the system Nginx service stopped if it uses the same port. The launcher stops its own Nginx process on shutdown.
+
+### Following one fan
+
+1. The browser loads the page from port 3000. In development Nginx forwards the page and hot reload to Vite. With `start:multi` the APIs serve the built frontend instead.
+2. A request for `/api/matches/demo/centre` enters the shared API pool. [Nginx least connections](https://nginx.org/en/docs/http/ngx_http_upstream_module.html#least_conn) favors the API with fewer active upstream connections and rotates between equally busy APIs. Long-lived sockets count toward the load. This can produce an uneven split of new requests when one API already has more fans.
+3. The browser opens `/ws?matchId=demo&since=…` through the same port. Nginx forwards the [WebSocket upgrade](https://nginx.org/en/docs/http/websocket.html) and keeps that socket connected to the selected API. The proxy read timeout is 90 seconds. The hub sends a ping every 30 seconds.
+4. If an API exits, its open sockets close. The browser reconnects with its last sequence number. Either API can read missed deliveries from PostgreSQL before sending new Redis events. Both also validate the same database-backed bearer sessions. This removes the need for sticky sessions.
+
+The proxy tries up to two servers on connection errors or timeouts. A failed peer sits out for two seconds before it becomes eligible again. This is passive failure detection. A hung API can take longer to detect. The [retry configuration](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_next_upstream) leaves retries of already forwarded POST requests disabled. A client facing an uncertain write result should check stored state before resubmitting.
+
+### Verify from another terminal
+
+```sh
+cd backend
+curl -i http://127.0.0.1:3000/api/health
+npm run test:live:proxy
+npm run test:multi
+```
+
+The local `X-Krikbuzz-API` response header identifies A or B for both HTTP and WebSocket handshakes. The proxy check opens 50 sockets through one port, requires both APIs to participate, compares delivery data and timing, and verifies ordered replay against stored history. Run it on an otherwise quiet demo to measure the split. The isolated tests cover port conflicts, bearer authentication across APIs, a dropped socket, reconnect during an API outage, return to service and cleanup.
+
+This setup runs on one machine. Nginx, the worker, Redis and PostgreSQL each have one instance. The authentication rate limiter remains per API and sees the local proxy address. Before public deployment, configure trusted client address forwarding and shared request limits, add TLS and test from outside the host.
 
 ## Tests and builds
 

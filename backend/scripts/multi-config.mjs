@@ -15,11 +15,13 @@ export function multiConfig(dev = false) {
 
   const apiPorts = [port("API_A_PORT", 3001), port("API_B_PORT", 3002)];
   const webPort = dev ? port("WEB_PORT", 5173) : undefined;
-  if (apiPorts[0] === apiPorts[1] || apiPorts.includes(webPort)) {
-    throw new Error("Each API and the web client need a distinct port");
+  const proxyPort = port("PROXY_PORT", 3000);
+  const ports = [...apiPorts, proxyPort, webPort];
+  if (new Set(ports).size !== ports.length) {
+    throw new Error("Each API, Nginx and the web client need a distinct port");
   }
   env.REDIS_URL ??= "redis://127.0.0.1:6380";
-  return { env, apiPorts, webPort };
+  return { env, apiPorts, webPort, proxyPort };
 }
 
 export function localUrl(port) {
