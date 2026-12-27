@@ -516,6 +516,37 @@ npm run test:live -- http://127.0.0.1:3001 http://127.0.0.1:3002
 
 With no arguments, `npm run test:live` still checks 50 clients on port 3000. A single URL checks 50 clients at that endpoint. Local timings include the database transaction, Redis propagation and WebSocket delivery. Public network performance must be measured separately.
 
+## Part 10F · Run both APIs and one worker locally
+
+After the initial database setup and migrations, install the frontend packages once with `npm ci --prefix ../frontend` from `backend/`. Stop any other Krikbuzz dev server, Vite session or worker using this demo. Run the following from `backend/` with Docker Desktop running.
+
+```sh
+npm run dev:multi
+```
+
+1. Compose waits for PostgreSQL on 5433 and Redis on 6380. Prisma generates the client.
+2. The launcher starts two independent API processes. Each must listen on its own port, subscribe to Redis and pass an HTTP request to `/api/ready` against PostgreSQL.
+3. Vite starts on [127.0.0.1:5173](http://127.0.0.1:5173). It proxies both `/api` and `/ws` to API A. The browser uses one API until a load balancer is added.
+4. One worker starts the demo clock and analysis. Each committed ball reaches both API hubs through Redis. The worker has no public port.
+
+The defaults are `API_A_PORT=3001`, `API_B_PORT=3002` and `WEB_PORT=5173`. Override them in `backend/.env` or run e.g. `API_A_PORT=3003 npm run dev:multi` if 3001 is busy. Multi-server mode defaults to `redis://127.0.0.1:6380` when `REDIS_URL` is unset. The launcher binds the APIs and Vite to loopback. The original `npm run dev` still defaults to 3000.
+
+A startup failure stops the group. After startup, an exited child is replaced after one second. If the replacement fails to start, the launcher shuts down the group. Vite reloads frontend changes. Restart the command for backend changes. Ctrl+C stops the app processes and leaves the Docker services running. This supervisor runs while the terminal stays open.
+
+To run just the compiled APIs and worker with the database and Redis already up, run `npm run build` and then `npm run start:multi` from `backend/`. Both APIs also serve the frontend if you have built it with `npm run build --prefix ../frontend`.
+
+### Verify the running pair
+
+From another terminal in `backend/`, use the configured ports in the commands below. If you supplied port overrides only in the launch shell, supply them again to the live check.
+
+```sh
+curl -fsS http://127.0.0.1:3001/api/ready
+curl -fsS http://127.0.0.1:3002/api/ready
+npm run test:live:multi
+```
+
+The live check splits 50 connections equally between both APIs and reconnects across them. Run `npm run test:multi` for isolated startup, port conflict, Vite proxy, API restart, replay and shutdown tests. These use temporary ports, a separate match and a dedicated Redis prefix. They require both projects' dependencies, the migrated development database and Redis.
+
 ## Tests and builds
 
 Run the following from `backend/`.

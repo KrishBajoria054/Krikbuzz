@@ -35,6 +35,7 @@ try {
   if (!stopping) {
     jobs = startJobs();
     console.log("Worker connected to Redis", process.pid);
+    process.send?.("ready");
   }
 } catch {
   if (!stopping) {
