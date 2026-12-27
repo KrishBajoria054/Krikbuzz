@@ -1658,6 +1658,49 @@ dialog:has(.player-form) {
   }
 }
 
+.layout.read-only {
+  grid-template-columns: 100%;
+}
+.saved-score {
+  justify-content: flex-start;
+  padding: 12px 16px;
+  gap: 12px;
+}
+.saved-score > svg,
+.install {
+  color: var(--green);
+  flex: none;
+}
+.saved-score span {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+.saved-score button {
+  flex: none;
+  margin-left: auto;
+}
+.tools button:disabled,
+header nav button:disabled {
+  opacity: .55;
+}
+.read-only .tabs {
+  justify-content: flex-start;
+  gap: 26px;
+}
+@media (max-width: 480px) {
+  .tools:has(.install) .sign span {
+    display: none;
+  }
+  .tools:has(.install) .sign {
+    width: 36px;
+    padding: 0;
+  }
+  .saved-score {
+    padding: 10px;
+    gap: 8px;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Moon, Radio, Sun, Target, Trophy, UserRound, RotateCw } from "lucide-react";
+import { Install, OfflineNotice } from "./Offline.jsx";
 import { MatchPanel, ScoreBanner } from "./Match";
 import { Auth, Dialog, FanChat, Ask, PickHistory, Predictor, Rankings, pickKey } from "./Fans";
 import { request, room, useMatch } from "./useMatch";
@@ -8,7 +9,7 @@ import "./style.css";
 
 const accountKey = "krikbuzz-token";
 function App() {
-  const { score, status, warning, retry, chat, summaries, leaders } = useMatch();
+  const { score, status, warning, storageFailed, retry, chat, summaries, leaders } = useMatch();
   const [session, setSession] = useState(null);
   const [picks, setPicks] = useState([]);
   const [tab, setTab] = useState("Live");
@@ -16,16 +17,16 @@ function App() {
   const [issue, report] = useState("");
   const [dark, setDark] = useState(() => localStorage.getItem("theme") === "dark");
   const connected = status === "connected";
+  const readOnly = !connected && (score !== null || status === "offline");
+  useEffect(() => {
+    if (readOnly) show("");
+  }, [readOnly]);
   const signIn = () => show("Sign in");
   const key = score && pickKey(score.next);
   const leaderboard = () => show("Leaderboard");
-  const nextStatus = !connected
-    ? status === "connecting"
-      ? "Connecting…"
-      : status === "reconnecting"
-        ? "Reconnecting to live scores…"
-        : "Live scores unavailable."
-    : warning && "Couldn’t load " + warning + ".";
+  const nextStatus = connected
+    ? warning && "Couldn’t load " + warning + "."
+    : status === "connecting" ? "Connecting…" : "Live scores unavailable.";
 
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
@@ -45,6 +46,7 @@ function App() {
     show("");
   }
   useEffect(() => {
+    if (!connected || session) return;
     const token = sessionStorage.getItem(accountKey);
     if (!token) return;
     request("/auth/me", { token })
@@ -55,7 +57,7 @@ function App() {
         if (e.status === 401) clear();
         else report("Couldn’t restore your session. Please sign in again.");
       });
-  }, []);
+  }, [connected, session]);
 
   async function authed(path, body) {
     try {
@@ -126,7 +128,7 @@ function App() {
               Match centre
             </button>
             <button
-              disabled={!score}
+              disabled={!connected}
               onClick={() => {
                 show("Predictions");
                 refresh((n) => n + 1);
@@ -135,12 +137,13 @@ function App() {
               <Target />
               Predictions
             </button>
-            <button disabled={!score} onClick={leaderboard}>
+            <button disabled={!connected} onClick={leaderboard}>
               <Trophy />
               Leaderboard
             </button>
           </nav>
           <div className="tools">
+            <Install />
             <button
               className="icon"
               aria-label={dark ? "Light theme" : "Dark theme"}
@@ -148,7 +151,12 @@ function App() {
             >
               {dark ? <Sun /> : <Moon />}
             </button>
-            <button className="sign" onClick={() => (session ? show("My account") : signIn())}>
+            <button
+              className="sign"
+              disabled={!connected}
+              aria-label={session?.user.name ?? "Sign in"}
+              onClick={() => (session ? show("My account") : signIn())}
+            >
               <UserRound size={17} />
               <span>{session?.user.name ?? "Sign in"}</span>
             </button>
@@ -157,7 +165,9 @@ function App() {
       </header>
       <main className="wrap" id="main">
         <h1 className="sr-only">India vs Australia live T20 match centre</h1>
-        {nextStatus && (
+        {readOnly ? (
+          <OfflineNotice score={score} status={status} retry={retry} />
+        ) : nextStatus && (
           <div className="notice" role="status">
             {nextStatus}
             {status !== "connecting" && (
@@ -168,7 +178,10 @@ function App() {
             )}
           </div>
         )}
-        {issue && (
+        {connected && storageFailed && (
+          <div className="notice" role="status">Live scores are available. This browser couldn’t save the offline scorecard.</div>
+        )}
+        {issue && connected && (
           <div className="notice" role="alert">
             {issue}
             <button onClick={() => report("")}>Dismiss</button>
@@ -177,25 +190,28 @@ function App() {
         {score ? (
           <>
             <ScoreBanner score={score} connected={connected} />
-            <div className="layout">
+            <div className={readOnly ? "layout read-only" : "layout"}>
               <MatchPanel
-                {...{ score, tab, setTab, summaries }}
+                {...{ score, setTab, summaries, readOnly }}
+                tab={readOnly && (tab === "Live" || tab === "Fan chat") ? "Scorecard" : tab}
                 chatPanel={
                   <FanChat {...controls} messages={chat} send={(text) => authed(room + "/chat", { text })} />
                 }
               />
-              <aside>
-                {predictor}
-                <Ask key={score.gameNumber} />
-                <Rankings preview open={leaderboard} rows={leaders} user={session?.user} />
-              </aside>
+              {!readOnly && (
+                <aside>
+                  {predictor}
+                  <Ask key={score.gameNumber} />
+                  <Rankings preview open={leaderboard} rows={leaders} user={session?.user} />
+                </aside>
+              )}
             </div>
           </>
         ) : (
           status === "connecting" && <div className="skeleton" />
         )}
       </main>
-      {modal && (
+      {modal && connected && (
         <Dialog title={modal} close={() => show("")}>
           {(modal === "Sign in" || modal === "Create account") && (
             <Auth
@@ -239,3 +255,8 @@ function App() {
 }
 
 createRoot(document.getElementById("root")).render(<App />);
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js", { updateViaCache: "none" })
+    .catch(error => console.warn("Offline app installation failed", error));
+}

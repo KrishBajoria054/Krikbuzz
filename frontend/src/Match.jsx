@@ -96,7 +96,7 @@ export function ScoreBanner({ score, connected }) {
     setTimeout(() => setShared(""), 2500);
   }
   return (
-    <section className="score-banner" aria-label="Live score">
+    <section className="score-banner" aria-label={connected ? "Live score" : "Last known score"}>
       <div className="stadium">
         <div className="meta">
           <span className={"live-tag " + (!connected ? "offline" : "")}>
@@ -411,7 +411,7 @@ function Feed({ card, full }) {
   );
 }
 
-export function MatchPanel({ score, summaries, chatPanel, tab, setTab }) {
+export function MatchPanel({ score, summaries, chatPanel, tab, setTab, readOnly }) {
   const [selected, select] = useState(null);
   const which = selected?.game === score.gameNumber ? selected.innings : null;
   const current = score.current;
@@ -425,20 +425,20 @@ export function MatchPanel({ score, summaries, chatPanel, tab, setTab }) {
   return (
     <div className="panel match-panel" id="match-panel">
       <nav className="tabs" aria-label="Match views">
-        {tabs.map(([name, Icon]) => (
+        {tabs.filter(([name]) => !readOnly || name === "Scorecard" || name === "Commentary").map(([name, Icon]) => (
           <button key={name} aria-pressed={tab === name} onClick={() => setTab(name)}>
             <Icon size={18} />
             {name}
           </button>
         ))}
-        <button
+        {!readOnly && <button
           className="ask-shortcut"
           aria-label="Ask the match"
           title="Ask the match"
           onClick={() => document.querySelector(".ask input")?.focus()}
         >
           <Sparkles size={18} />
-        </button>
+        </button>}
       </nav>
       {(tab === "Live" || tab === "Scorecard") && <MatchContext score={score} />}
       {tab === "Live" && (

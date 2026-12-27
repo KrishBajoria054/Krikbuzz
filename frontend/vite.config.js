@@ -1,4 +1,5 @@
 import { defineConfig } from "vite";
+import { offlineScorecard } from "./scripts/pwa.mjs";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 
@@ -11,7 +12,7 @@ const proxy = {
 };
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), offlineScorecard()],
   server: { proxy, fs: { allow: [".", ...shared] } },
   preview: { proxy },
 });

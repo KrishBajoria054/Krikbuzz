@@ -396,7 +396,7 @@ Open <http://127.0.0.1:5173/>. Vite proxies HTTP requests under `/api` and WebSo
 ### How the browser stays current
 
 1. `useMatch` fetches `GET /api/matches/demo/centre`. A single PostgreSQL snapshot returns both public rosters, the current game’s deliveries and its last committed sequence. Loading only this game bounds the initial response independently of how many times the demo has looped.
-2. One `followMatch` subscription joins from that sequence. Switching tabs preserves the connection. Queued React updates apply deliveries in order. A reconnect requests any gap, and the first delivery of a new game replaces the old deliveries while preserving the sequence. The connection status and retry action are visible if the server is unavailable.
+2. One `followMatch` subscription joins from that sequence. Switching tabs preserves the connection. The client applies deliveries in sequence and updates React. A reconnect requests any gap, and the first delivery of a new game replaces the old deliveries while preserving the sequence. The connection status and retry action are visible if the server is unavailable.
 3. `src/score.mjs` runs the same innings engine and prediction window calculation as Express. Replaying a T20 in the browser costs a small amount of CPU per update and avoids a scorecard request per delivery. Only the server accepts picks, settles points and moderates chat.
 4. Commentary updates replace pending lines, keyed by the sequence. The latest two completed innings recaps are available under Commentary. Fan chat and rankings use their own updates. The score cursor remains independent.
 5. Reading the match and asking questions are public. The authenticated flows keep the opaque Bearer token in per-tab session storage and restore the account through `/api/auth/me`. Signing out revokes the server session. Scripts on this origin can access session storage, so avoid injecting untrusted scripts or HTML. User-generated text is rendered as React text. The theme is the only setting persisted to local storage.
@@ -575,6 +575,22 @@ npm run test:multi
 The local `X-Krikbuzz-API` response header identifies A or B for both HTTP and WebSocket handshakes. The proxy check opens 50 sockets through one port, requires both APIs to participate, compares delivery data and timing, and verifies ordered replay against stored history. Run it on an otherwise quiet demo to measure the split. The isolated tests cover port conflicts, bearer authentication across APIs, a dropped socket, reconnect during an API outage, return to service and cleanup.
 
 This setup runs on one machine. Nginx, the worker, Redis and PostgreSQL each have one instance. The authentication rate limiter remains per API and sees the local proxy address. Before public deployment, configure trusted client address forwarding and shared request limits, add TLS and test from outside the host.
+
+## Part 11 · Offline scorecard and installation
+
+1. Run `npm run dev:multi` from `backend/` and open [Krikbuzz Live](http://127.0.0.1:3000/) online. Allow the first visit to finish loading the app and a score. Use the download icon when your browser offers installation. Offline viewing works in a normal tab too.
+2. In Chrome DevTools, switch Network to **Offline** and reload normally. The saved score shows the last ball’s local date and time. Inspect either innings, the playing XIs and commentary. Predictions, chat, account actions, rankings and Ask require a connection. The app queues no writes.
+3. Wait for several balls and restore the network. The app automatically requests a fresh match centre and opens the WebSocket from the saved sequence. The client checks every replayed sequence, then displays the authoritative score at the catch-up point and resumes normal updates. Retry also works if the device has Wi-Fi but the server is unreachable.
+
+Use the same browser profile and origin throughout. Ports 3000 and 5173 have separate storage. For a public deployment use HTTPS, as described in [MDN’s installation guide](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable). A first visit needs connectivity. If the browser clears site data, visit online again to rebuild it.
+
+### What stays on the device
+
+- **Cache Storage** holds a versioned list of public app files. The service worker tries the network first for the home page and falls back to a compiled copy. Vite supplies this copy in memory during development so an offline reload also works without the Vite server. New builds install a separate cache and clean up previous Krikbuzz versions on activation.
+- **IndexedDB** stores one current game with the teams, public deliveries, commentary and last sequence. A single transaction prevents a lagging tab from replacing a later delivery. Replaying the saved deliveries through the shared cricket engine reconstructs runs, wickets, legal overs and player stats. A new game replaces the previous game. Missing or invalid data produces an empty state.
+- The service worker bypasses API routes and authenticated requests. Session tokens remain in per-tab session storage. The scorecard store excludes account data, private picks, chat, Q&A and rankings. After an offline reload the client checks the session again when it reconnects.
+
+Run `npm test` and `npm run test:browser` in `frontend/` with the Part 9 prerequisites. The browser check disconnects a temporary Chrome profile, reloads both innings, advances the isolated game through a rollover, verifies replay and session recovery, and tests an empty score store.
 
 ## Tests and builds
 
