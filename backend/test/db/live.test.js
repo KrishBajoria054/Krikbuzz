@@ -134,7 +134,7 @@ test("chat publishes only approved messages to the correct room and leaves ball 
     for (const text of ["  ", "\u200b", "one\ntwo", "one\u2028two", "a".repeat(501), 123]) {
       assert.equal((await send(text)).status, 400);
     }
-    for (const text of ["F.u.c.k you", "chutiya", "मादरचोद"]) {
+    for (const text of ["F.u.c.k you", "chutiya", "मादरचोद", "b.h.o.s.d.k", "chutxya", "bh**nchod", "f**k", "भोसड़ी के"]) {
       assert.equal((await send(text)).status, 422);
     }
     assert.equal(calls.length, 0);
