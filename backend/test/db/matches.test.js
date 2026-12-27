@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { getDatabase } from "../../dist/db.js";
-import { ballsSince, listMatches } from "../../dist/cricket/matches.js";
+import { advanceScheduled, ballsSince, listMatches } from "../../dist/cricket/matches.js";
 import { startApi } from "../api.js";
 import { advance, testMatch } from "./match-fixture.js";
 
@@ -10,6 +10,25 @@ after(() => db.$disconnect());
 const dot = () => 0;
 const wide = () => 0.96;
 const card = async id => (await listMatches()).find(m => m.id === id);
+
+test("a new scheduler uses the remaining database delay, including after an admin delivery", async t => {
+  const id = await testMatch(t);
+  await db.$executeRaw`UPDATE matches SET next_ball_at = clock_timestamp() + interval '1150 ms'
+    WHERE id = ${id}`;
+  const start = performance.now();
+  const deadline = await advanceScheduled(id);
+  assert.ok(deadline - start > 900 && deadline - start < 1350);
+  assert.equal((await card(id)).lastSeq, 0);
+  const manual = await advance(id, "admin", dot);
+  const reset = await advanceScheduled(id);
+  assert.ok(reset > deadline + 1000);
+  assert.equal((await card(id)).lastSeq, manual.seq);
+  // An expired deadline never replays a backlog of simulated balls.
+  await db.$executeRaw`UPDATE matches SET next_ball_at = clock_timestamp() - interval '1 hour'
+    WHERE id = ${id}`;
+  await Promise.all([advanceScheduled(id), advanceScheduled(id)]);
+  assert.deepEqual((await ballsSince(id, 0)).map(b => b.seq), [1, 2]);
+});
 
 test("two timers claim only one delivery and rollback keeps the cursor gapless", async t => {
   const id = await testMatch(t);

@@ -171,10 +171,32 @@ async function currentPeriod(tx: Tx, { match, game }: Loaded): Promise<Period> {
   return { ...period, balls: [] };
 }
 
-// The first update locks the feed row until commit. A failed delivery also rolls
-// back the cursor. Competing timers recheck the deadline after acquiring the lock.
 export async function advance(matchId: string, mode: "timer" | "admin",
   choose?: (state: InningsState) => Outcome) {
+  return (await commitDelivery(matchId, mode, choose))?.delivery ?? null;
+}
+
+// Return a monotonic deadline, never a database timestamp compared to the
+// application wall clock. A replacement worker or an admin ball can move it.
+export async function advanceScheduled(matchId: string) {
+  const result = await commitDelivery(matchId, "timer");
+  if (result) return result.deadline;
+
+  // A competing claim may have committed while our UPDATE waited. Read the
+  // remaining time in a fresh statement so that commit is visible.
+  const [row] = await getDatabase().$queryRaw<{ remaining: number }[]>`
+    SELECT extract(epoch FROM next_ball_at - clock_timestamp())::float8 * 1000 AS remaining
+    FROM matches WHERE id = ${matchId}
+  `;
+  if (!row) throw new Error("Simulator match missing");
+  return performance.now() + Math.max(0, Math.min(deliveryIntervalMs, row.remaining));
+}
+
+// The first update locks the feed row until commit. A failed delivery also rolls
+// back the cursor. Competing timers recheck the deadline after acquiring the lock.
+async function commitDelivery(matchId: string, mode: "timer" | "admin",
+  choose?: (state: InningsState) => Outcome) {
+  const started = performance.now();
   const committed = await getDatabase().$transaction(async tx => {
     const claimed = await tx.$executeRaw`
       UPDATE matches SET last_seq = last_seq + 1,
@@ -182,6 +204,9 @@ export async function advance(matchId: string, mode: "timer" | "admin",
       WHERE id = ${matchId} AND (${mode === "admin"} OR next_ball_at <= clock_timestamp())
     `;
     if (!claimed) return null;
+    // Start the countdown at the claim. Scoring, settlement and commit
+    // consume part of this interval rather than extending every ball.
+    const claimedAt = performance.now();
 
     const loaded = await load(tx, matchId);
     const { match } = loaded;
@@ -210,11 +235,21 @@ export async function advance(matchId: string, mode: "timer" | "admin",
       }
     }
     const settled = await settleOver(tx, ball, period.balls, state.complete);
-    return { delivery: present(ball, playerNames(match)), settled };
+    return { delivery: present(ball, playerNames(match)), settled, claimedAt };
   });
   // Publishing inside the transaction could expose a ball that later rolls back.
   if (!committed) return null;
+  const finished = performance.now();
   deliveries.emit("ball", committed.delivery);
   if (committed.settled) deliveries.emit("settled", matchId);
-  return committed.delivery;
+  const dispatched = performance.now();
+  if (dispatched - started >= 3000 - deliveryIntervalMs) {
+    console.warn("Slow delivery", {
+      matchId, seq: committed.delivery.seq,
+      claimMs: Math.round(committed.claimedAt - started),
+      scoringAndCommitMs: Math.round(finished - committed.claimedAt),
+      dispatchMs: Math.round(dispatched - finished),
+    });
+  }
+  return { delivery: committed.delivery, deadline: committed.claimedAt + deliveryIntervalMs };
 }

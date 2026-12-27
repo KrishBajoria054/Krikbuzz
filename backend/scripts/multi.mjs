@@ -13,6 +13,7 @@ const entry = role => new URL(dev ? "src/" + role + ".ts" : "dist/" + role + ".j
 const children = new Set();
 let stopping = false;
 let running = false;
+let workers;
 
 function stop(error) {
   if (stopping) return;
@@ -21,8 +22,8 @@ function stop(error) {
     console.error("Multi-server startup failed:", error.message);
     process.exitCode = 1;
   }
+  workers?.stop();
   for (const child of children) child.kill("SIGTERM");
-  // Give the worker time to finish an active delivery and save its AI results.
   setTimeout(() => {
     for (const child of children) child.kill("SIGKILL");
   }, 10000).unref();
@@ -82,7 +83,13 @@ try {
       args: dev ? ["--dev"] : [], settings: process.env,
     });
   }
-  if (!stopping) await launch({ name: "Worker", file: entry("worker"), settings: env });
+  if (!stopping) {
+    const { superviseWorker } = await import(entry("supervisor"));
+    if (!stopping) {
+      workers = superviseWorker(env);
+      await workers.ready;
+    }
+  }
   if (!stopping) {
     running = true;
     console.log("Krikbuzz multi-server ready. Press Ctrl+C to stop.");

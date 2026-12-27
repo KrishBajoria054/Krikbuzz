@@ -41,16 +41,18 @@ export function installStatus(app: Express) {
       : workerAgeMs === null || workerAgeMs >= staleMs ? "missing" : "healthy";
     const automatic = process.env.SIMULATOR !== "off";
     try {
-      const ball = await getDatabase().ball.findFirst({
-        where: { matchId }, orderBy: { seq: "desc" }, select: { seq: true, createdAt: true },
+      const [ball, previous] = await getDatabase().ball.findMany({
+        where: { matchId }, orderBy: { seq: "desc" }, take: 2, select: { seq: true, createdAt: true },
       });
       const ballAgeMs = ball ? Math.max(0, Date.now() - ball.createdAt.getTime()) : null;
+      const lastGapMs = previous ? ball.createdAt.getTime() - previous.createdAt.getTime() : null;
       const stale = automatic && (ballAgeMs === null || ballAgeMs >= staleMs);
       const degraded = stale || redis === "unavailable" || worker === "missing" || worker === "unknown";
       res.status(degraded ? 503 : 200).json({
         status: degraded ? "degraded" : "ok", matchId, redis, worker, workerAgeMs,
         feed: !automatic ? "manual" : stale ? "stale" : "live",
-        lastSeq: ball?.seq ?? 0, ballAgeMs,
+        lastSeq: ball?.seq ?? 0, ballAgeMs, lastGapMs,
+        overdue: automatic && (ballAgeMs === null || ballAgeMs > 3000),
       });
     } catch {
       res.status(503).json({ status: "unavailable" });

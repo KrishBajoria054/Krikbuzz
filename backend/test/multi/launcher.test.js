@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
+import { setTimeout as wait } from "node:timers/promises";
 import { createServer } from "node:net";
 import { after, test } from "node:test";
 import { getDatabase } from "../../dist/db.js";
@@ -151,4 +152,39 @@ test("Nginx balances HTTP and WebSockets, survives an API restart and releases a
       await once(check, "listening");
       await new Promise(resolve => check.close(resolve));
     }
+  });
+
+test("a warm replacement keeps one deadline through graceful and abrupt worker exits",
+  { timeout: 30000 }, async t => {
+    const id = await testMatch(t, 20);
+    const reserved = await Promise.all([reserve(t), reserve(t), reserve(t)]);
+    const [a, b, port] = reserved.map(r => r.port);
+    await Promise.all(reserved.map(r => r.release()));
+    const app = launch(t, id, [a, b, undefined, port]);
+    await until(() => app.logs().includes("multi-server ready"), "launcher", 15000);
+    const { frames } = await connect(t, "127.0.0.1:" + port, id);
+    const balls = () => frames.filter(f => f.type === "ball");
+    await until(() => balls().length === 1, "opening ball");
+
+    for (const [index, signal] of ["SIGTERM", "SIGKILL"].entries()) {
+      await until(() => app.pids("Standby").length > index, "loaded standby");
+      const old = app.pids("Worker")[index];
+      const spare = app.pids("Standby")[index];
+      assert.ok(old > 1 && spare > 1 && old !== spare);
+      const previous = Date.parse(balls()[index].createdAt);
+      // Leave less time than the old launcher's one-second restart delay.
+      await wait(Math.max(0, previous + 2600 - Date.now()));
+      assert.equal(balls().length, index + 1);
+      process.kill(old, signal);
+      await until(() => app.pids("Worker").length > index + 1, "promotion");
+      assert.equal(app.pids("Worker")[index + 1], spare);
+      await until(() => balls().length >= index + 2, "next scheduled ball");
+      const gap = Date.parse(balls()[index + 1].createdAt) - previous;
+      console.log(signal, "handover gap", gap, "ms");
+      assert.ok(gap >= 2750 && gap <= 3000, "Restart gap " + gap);
+    }
+    await until(() => balls().length >= 4, "steady play");
+    assert.deepEqual(balls().map(b => b.seq), [1, 2, 3, 4]);
+    assert.equal((await db.match.findUniqueOrThrow({ where: { id } })).lastSeq, 4);
+    assert.deepEqual(await app.stop(), [0, null]);
   });

@@ -1,24 +1,30 @@
-import { advance, deliveryIntervalMs } from "./matches.ts";
+import { advanceScheduled } from "./matches.ts";
 
-export function startSimulator(matchId = "demo") {
+// Exactly one in-flight tick. The database owns the deadline even after a
+// restart. A late wake-up plays one ball, never a burst of fictional history.
+export function startSimulator(matchId = "demo", play = advanceScheduled) {
   let stopped = false;
-  let timer: NodeJS.Timeout;
-  let pending: Promise<void>;
+  let timer: NodeJS.Timeout | undefined;
+  let retryMs = 50;
 
   async function tick() {
-    let delay = 300;
+    let deadline: number;
     try {
-      const ball = await advance(matchId, "timer");
-      if (ball) delay = deliveryIntervalMs;
+      deadline = await play(matchId);
+      retryMs = 50;
     } catch (error) {
-      // A temporary outage should not permanently stop the demo.
+      // Retry one transient failure within the 200 ms budget. Back off during
+      // longer outages and let PostgreSQL arbitrate any ambiguous commit.
       console.error("Demo delivery failed", error instanceof Error ? error.name : "unknown");
-      delay = 1000;
+      deadline = performance.now() + retryMs;
+      retryMs = Math.min(retryMs * 2, 2000);
     }
-    if (!stopped) timer = setTimeout(() => { pending = tick(); }, delay);
+    if (stopped) return;
+    const delay = Math.max(1, Math.ceil(deadline - performance.now()));
+    timer = setTimeout(() => { pending = tick(); }, delay);
   }
 
-  pending = tick();
+  let pending = tick();
   return async () => {
     stopped = true;
     clearTimeout(timer);

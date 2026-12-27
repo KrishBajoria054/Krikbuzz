@@ -1,7 +1,7 @@
-import { fork } from "node:child_process";
 import { monitor } from "./app.ts";
 import { server } from "./server.ts";
 import { startJobs } from "./jobs.ts";
+import { superviseWorker } from "./supervisor.ts";
 
 // One-command local startup. Independently deployed APIs use server.ts directly.
 server.once("listening", () => {
@@ -14,18 +14,12 @@ server.once("listening", () => {
     return;
   }
 
-  const entry = new URL(import.meta.url.endsWith(".ts") ? "./worker.ts" : "./worker.js", import.meta.url);
-  function launch() {
-    const worker = fork(entry, { execArgv: [] });
-    const stop = () => worker.kill("SIGTERM");
-    server.once("close", stop);
-    worker.once("exit", () => {
-      server.off("close", stop);
-      if (server.listening) {
-        console.error("Worker exited. Restarting in one second.");
-        setTimeout(() => { if (server.listening) launch(); }, 1000).unref();
-      }
-    });
-  }
-  launch();
+  const workers = superviseWorker(process.env);
+  server.once("close", workers.stop);
+  void workers.ready.catch(error => {
+    workers.stop();
+    console.error(error.message);
+    process.exitCode = 1;
+    server.close();
+  });
 });

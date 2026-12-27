@@ -138,7 +138,7 @@ There is no public route to grant admin privileges. For a local walkthrough, a d
 
 ## Part 4 · Live cricket engine
 
-Run `npm run db:up`, `npm run db:deploy` and `npm run dev` from `backend/` after installing dependencies. With `DATABASE_URL` configured, the simulator automatically plays a delivery roughly every 2.8 seconds. The simulator timer and PostgreSQL deadline share `deliveryIntervalMs`, leaving 200 ms for processing and scheduling within the 3-second limit. Use `SIMULATOR=off npm run dev` for a read-only timer configuration. Authorized manual simulation still works.
+Run `npm run db:up`, `npm run db:deploy` and `npm run dev` from `backend/` after installing dependencies. With `DATABASE_URL` configured, the simulator automatically plays a delivery roughly every 2.8 seconds. The simulator counts scoring and commit time inside `deliveryIntervalMs` and uses PostgreSQL to recover a pending deadline after a restart. The 2.8-second target leaves 200 ms of headroom against the three-second limit. Use `SIMULATOR=off npm run dev` for a read-only timer configuration. Authorized manual simulation still works.
 
 ### Read the demo
 
@@ -453,7 +453,7 @@ The **API** serves HTTP requests, WebSockets, chat moderation and Ask. Only auth
 
 From `backend/`, run `npm ci` on a fresh checkout and configure PostgreSQL as above. Set `REDIS_URL=redis://127.0.0.1:6380` in `.env`. Use one of the following launch options.
 
-- **One command** — run `npm run dev` or, after building, `npm start`. With Redis configured, `src/main.ts` starts an API and forks one worker. It restarts the child after an unexpected exit. Without a Redis URL this local shortcut runs the existing all-in-one setup.
+- **One command** — run `npm run dev` or, after building, `npm start`. With Redis configured, `src/main.ts` starts an API, one active worker and an idle standby for rapid worker replacement. Without a Redis URL this local shortcut runs the existing all-in-one setup.
 - **Independent processes** — after the preparation below, run each command in a separate terminal. Start exactly one worker for the deployment. Additional API processes use only `start:api`. Do not combine these with the one-command launcher, which starts its own worker.
 
 ```sh
@@ -537,7 +537,7 @@ npm run dev:multi
 
 The defaults are `PROXY_PORT=3000`, `API_A_PORT=3001`, `API_B_PORT=3002` and `WEB_PORT=5173`. Override them in `backend/.env` or run e.g. `API_A_PORT=3003 npm run dev:multi` if 3001 is busy. Multi-server mode defaults to `redis://127.0.0.1:6380` when `REDIS_URL` is unset. The launcher binds Nginx, the APIs and Vite to loopback. The original `npm run dev` still defaults to 3000.
 
-A startup failure stops the group. After startup, an exited child is replaced after one second. If the replacement fails to start, the launcher shuts down the group. Vite reloads frontend changes. Restart the command for backend changes. Ctrl+C stops the app processes and leaves the Docker services running. This supervisor runs while the terminal stays open.
+A startup failure stops the group. After startup, the launcher replaces an exited API, web server or proxy after one second. A failed replacement for one of those services shuts down the group. An active worker exit triggers a separate standby handover described in Part 14C. Vite reloads frontend changes. Restart the command for backend changes. Ctrl+C stops the app processes and leaves the Docker services running. This supervisor runs while the terminal stays open.
 
 To run Nginx, the compiled APIs and the worker with the database and Redis already up, run `npm run build` and then `npm run start:multi` from `backend/`. Both APIs also serve the frontend if you have built it with `npm run build --prefix ../frontend`.
 
@@ -660,6 +660,40 @@ This recovery path assumes PostgreSQL remains available. It cannot create a ball
 ### Repeat the drills
 
 From `backend/`, run `npm run test:distribution` and `npm run test:worker` with the development database and Redis running. The [Redis drill](backend/test/distribution/recovery.test.js) cuts a temporary API's private link, checks readiness, recovers the last ball on two open sockets, restores secondary data and verifies a new Pub/Sub message. Expected Redis connection errors come from the isolated API. The worker test stops and restarts its own child while the same fan stays connected. From `frontend/`, run `npm run test:browser` to verify delayed status, read-only controls and automatic recovery in Chrome.
+
+## Part 14C · Delivery timing and worker replacement
+
+### Following the deadline
+
+A timer scheduled for 2,800 ms becomes eligible after that delay. The event loop can still run it late. Previously, a 240 ms transaction followed by a fresh 2,800 ms wait would put the next attempt about 3,040 ms after the first.
+
+1. [PostgreSQL reserves the sequence and the deadline](backend/src/cricket/matches.ts) in the same conditional update. The worker records a monotonic timestamp as soon as the claim succeeds. The transaction includes the ball and prediction settlement. Publication starts after commit.
+2. [The simulator](backend/src/cricket/simulator.ts) subtracts elapsed work from the interval. If scoring and commit consume 240 ms after the claim, about 2,560 ms remain. Only one tick runs at a time. A temporary error retries after 50 ms, with exponential backoff capped at two seconds.
+3. If a timer wakes early, including after a restart or a manual delivery, the guarded update changes nothing. The worker asks PostgreSQL how much time remains using the database clock. A fresh statement sees any competing commit. This adds one read on a missed claim and avoids fixed 300 ms polling. A late wake plays one ball and starts a fresh deadline. No deliveries are invented for downtime.
+
+### Restarting a worker
+
+The Redis-enabled one-command and multi-server launchers use the [worker supervisor](backend/src/supervisor.ts). One worker generates deliveries. A second Node process preloads the modules and waits for activation over its parent process connection. The standby uses memory but opens no Redis or database connections, sends no heartbeat and runs no background jobs.
+
+- On a graceful shutdown the active worker disarms its timer and notifies the supervisor before draining outstanding commentary and push work. On a crash the process close triggers promotion. The new worker connects to Redis and uses the persisted database deadline. An old in-flight claim and a new attempt still share PostgreSQL's row lock.
+- A promoted worker gets a new standby. If the spare is still loading, promotion waits for it. A full launcher shutdown disables promotion. The single-process mode without Redis and independently run `start:worker` have no built-in spare.
+- The spare shares the host. Host suspension, slow dependencies, a worker that hangs without exiting or losing Redis during promotion can still delay a ball. Redis idle timeouts now retry with capped backoff and jitter, including after host sleep.
+
+### Measuring the three-second requirement
+
+`GET /api/live-status` reports `lastGapMs` for the latest two stored deliveries and `overdue` when the automatic score has no ball or is older than three seconds. The existing six-second stale UI threshold is separate. A delivery taking at least 200 ms logs the time spent acquiring the claim, scoring and committing, and dispatching local events. Dispatch timing excludes asynchronous Redis and network delivery.
+
+Run these commands from `backend/` with the local stack running. The observation test is read-only. It checks consecutive sequence numbers, stored creation gaps, actual arrival gaps and per-ball latency. Use a clock-synchronized observer for latency measurements. It fails on a dropped socket, six seconds of silence, a gap above three seconds or latency at or above one second.
+
+```sh
+npm run test:multi
+npm run test:live:proxy
+npm run test:cadence -- 120
+# 24-hour observation, optionally supply the staging origin after the duration
+npm run test:cadence -- 86400
+```
+
+The launcher test uses an isolated match. It stops the active child roughly 200 ms before a due delivery, first gracefully and then abruptly, and checks promotion, sequence continuity and timing on the same socket. The cadence monitor measures one observer. Use the separate 50-client proxy check for fan-out.
 
 ## Tests and builds
 
