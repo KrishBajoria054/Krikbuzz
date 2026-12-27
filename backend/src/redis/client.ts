@@ -5,7 +5,12 @@ export function createRedisConnections(url: string, socketTimeout?: number) {
   const publisher = createClient({
     url,
     name: "krikbuzz-publisher",
-    socket: { connectTimeout: 3000, socketTimeout },
+    socket: {
+      connectTimeout: 3000, socketTimeout,
+      // The default strategy treats idle socket timeouts as terminal. A
+      // suspended host must resubscribe just as it would after a TCP close.
+      reconnectStrategy: retries => Math.min(50 * 2 ** retries, 2000) + Math.floor(Math.random() * 200),
+    },
     // Don't send stale live events after a disconnection.
     disableOfflineQueue: true,
   });
